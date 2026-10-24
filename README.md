@@ -19,7 +19,7 @@ An open-source Python/FastAPI reference project for building grounded AI agents:
 | Area | Technologies |
 | --- | --- |
 | Backend | Python 3.11+, FastAPI, Pydantic, SQLAlchemy, Alembic |
-| Retrieval & storage | PostgreSQL, pgvector, full-text search, weighted reciprocal-rank fusion |
+| Retrieval & storage | PostgreSQL, pgvector, full-text search, weighted reciprocal-rank fusion, second-stage reranking (lexical by default, LLM optional) |
 | Models | Deterministic test providers; optional OpenAI and Anthropic adapters |
 | Developer agent | Repository context selection, planner/coder/reviewer workflow, tool policy, verification |
 | Web demo | React, TypeScript, Vite (browser-only) |
@@ -57,8 +57,15 @@ Both run offline with deterministic providers. To use Anthropic or OpenAI, set t
 
 ```mermaid
 flowchart LR
-    subgraph API["RAG API (hosted)"]
-        q[Query] --> authz[Workspace authz] --> ret[pgvector + full-text, RRF] --> llm[LLM] --> val[Citation + PII checks]
+    subgraph RAG["RAG API · hosted"]
+        C["Client"] --> A["FastAPI<br/>JWT + workspace auth"]
+        A --> GI["Input guardrails"]
+        GI --> R["Dense (pgvector) +<br/>full-text retrieval"]
+        R --> F["Weighted RRF"]
+        F --> RR["Reranker<br/>lexical / LLM"]
+        RR --> GC["Context guardrails"]
+        GC --> L["LLM<br/>Anthropic / OpenAI / offline"]
+        L --> GO["Citation + output<br/>validation"]
     end
     subgraph Agent["Coding agent (local)"]
         plan[Planner] --> coder[Coder] --> rev[Reviewer]
@@ -118,7 +125,7 @@ Full list of controls: [SECURITY.md](SECURITY.md#security-controls-in-the-api).
 
 | Measure (deterministic providers) | Result |
 | --- | --- |
-| Retrieval, 18 answerable questions over 60 documents | recall@4 **0.94**, MRR 0.72 |
+| Retrieval, 18 answerable questions over 60 documents | recall@4 **1.0**, MRR **0.97** (0.94 / 0.72 before reranking) |
 | Refusals on unsupported questions, `hr_full` | **3 of 5** (was 1 of 5) |
 | Refusals on a held-out set written before tuning | **6 of 9** (was 0 of 9) |
 | Answerable questions wrongly refused | **0 of 26** |
@@ -126,7 +133,26 @@ Full list of controls: [SECURITY.md](SECURITY.md#security-controls-in-the-api).
 | Structured extraction, 63 sample documents (rule-based extractor) | **63 of 63** valid on the first attempt |
 | Malformed or ungrounded extraction outputs (bad JSON, wrong types, unknown fields, invented quotes, wrong numbers) | **11 of 11** rejected |
 
-CI runs the retrieval, groundedness, refusal, agent-context and latency gates on every pull request. The branch is not protected, so a failing run flags a change rather than blocking the merge. `make eval-full` prints the extended report; it is informational, not a gate.
+CI runs the retrieval, groundedness, refusal, agent-context and latency gates on every pull request, including both larger HR sets (`make eval-hr`). The branch is not protected, so a failing run flags a change rather than blocking the merge.
+
+### Reranking, measured before and after
+
+Per-case results showed the right document was usually *retrieved* but often ranked 2nd or 3rd, so the answer cited the wrong source. A second-stage **lexical reranker** (on by default, deterministic and free) reorders the fused candidates; an **LLM reranker** is optional (`APP_RERANKER=llm`).
+
+| Answerable questions (offline) | No reranker | Lexical reranker |
+| --- | ---: | ---: |
+| Held-out set (40 questions, not used for tuning): citation correctness | 0.60 | **0.86** |
+| Held-out set: MRR | 0.74 | **0.91** |
+| Tuning set (18 questions): citation correctness | 0.56 | **0.94** |
+| Added p95 latency, in-process | | under 1 ms |
+
+The held-out number is the honest one. These runs use deterministic answers, so they measure ranking and citations, not answer quality. For answer quality, [`scripts/run_model_eval.py`](scripts/run_model_eval.py) runs a real model, compares rerankers and grades each answer with an **LLM judge**, reporting tokens and cost; it also runs as the manual **model-eval** workflow in the Actions tab once an `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` secret is set ([ADR 0010](docs/adr/0010-lexical-reranking-default.md)).
+
+```bash
+APP_LLM_PROVIDER=anthropic APP_LLM_MODEL=<model> \
+APP_JUDGE_PROVIDER=anthropic APP_JUDGE_MODEL=<judge-model> \
+  python scripts/run_model_eval.py --rerankers none lexical llm --judge
+```
 
 ## Design decisions
 
@@ -136,12 +162,14 @@ CI runs the retrieval, groundedness, refusal, agent-context and latency gates on
 - **Outputs are validated:** an answer must cite the documents it was given.
 - **Shared state that degrades safely:** Redis/Valkey is optional, Redis key names never contain user IDs or query text, and cache correctness doesn't depend on invalidation, because every cache key includes the workspace index version ([ADR 0009](docs/adr/0009-shared-state-and-audit.md)).
 - **Validate before saving:** extracted fields must match a strict schema and quote the document, so a model can't save a value the document doesn't state.
+- **Rerank before answering:** a cheap deterministic reranker fixes most wrong-source citations; the LLM reranker is opt-in because it adds a paid call to every query ([ADR 0010](docs/adr/0010-lexical-reranking-default.md)).
 - **Refuse on missing evidence:** if the retrieved text doesn't cover the question's key terms, the API declines before calling the model, reducing unsupported responses and avoiding that model call.
 
 ## Limitations
 
 - Questions near the corpus's topics but not covered by it (a sabbatical policy, military leave, the CEO's name) still get answered from the closest document. The evidence gate is lexical; catching these needs semantic embeddings or a model that reports missing context.
 - Prompt-injection screening is pattern-based. It catches direct requests for the system prompt, but not injections phrased in novel ways or hidden in documents.
+- CI evals use deterministic answers, so they gate retrieval, ranking, citations and refusals, not answer quality. Answer quality comes from the real-model eval with an LLM judge, which costs API credit and runs on demand.
 - The agent's tool policy is not an OS sandbox.
 - Sign-in is email and password with HS256 tokens; single sign-on (OIDC/SAML) and token revocation are not built yet. Audit events go to logs, not a tamper-evident store.
 - Extraction has one schema (`policy_facts`). The rule-based extractor finds numbers with explicit units and may miss limits phrased differently; a configured model covers those, and its output is held to the same checks.

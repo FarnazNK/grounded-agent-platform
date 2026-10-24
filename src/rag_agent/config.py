@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     min_fused_score: float = Field(default=0.15, ge=0.0, le=1.0)
     # Refuse before generation when IDF-weighted query-term coverage is below this (0 = off).
     min_evidence_coverage: float = Field(default=0.2, ge=0.0, le=1.0)
-    # Second-stage reranking of the fused candidates (see docs/adr/0006-reranking.md).
+    # Second-stage reranking of the fused candidates (docs/adr/0010-lexical-reranking-default.md).
     # "lexical" is deterministic and free; "llm" uses the configured LLM provider.
     reranker: Literal["none", "lexical", "llm"] = "lexical"
     rerank_candidates: int = Field(default=12, ge=1, le=50)
