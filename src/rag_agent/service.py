@@ -38,6 +38,7 @@ from rag_agent.llm import LLMProvider, build_llm_provider, build_structured_llm
 from rag_agent.observability import get_logger
 from rag_agent.parser import chunk_text, parse_document_bytes
 from rag_agent.ratelimit import InMemoryRateLimiter, RateLimiter
+from rag_agent.rerank import Reranker, build_reranker
 from rag_agent.retrieval import HybridRetriever
 from rag_agent.schemas import (
     ChunkRecord,
@@ -79,6 +80,7 @@ class RAGService:
         embedding_service: EmbeddingService | None = None,
         llm_provider: LLMProvider | None = None,
         structured_llm: StructuredLLM | None = None,
+        reranker: Reranker | None = None,
         retrieval_cache: TTLCache[str, QueryResult] | RedisTTLCache[QueryResult] | None = None,
         rate_limiter: RateLimiter | None = None,
         now: Callable[[], datetime] | None = None,
@@ -88,7 +90,10 @@ class RAGService:
         self.embeddings = embedding_service or build_embedding_service(self.settings)
         self.llm = llm_provider or build_llm_provider(self.settings)
         self.structured_llm = structured_llm or build_structured_llm(self.settings, self.llm)
-        self.retriever = HybridRetriever(store, self.settings)
+        self.reranker = (
+            reranker if reranker is not None else build_reranker(self.settings, self.llm)
+        )
+        self.retriever = HybridRetriever(store, self.settings, self.reranker)
         self.retrieval_cache: TTLCache[str, QueryResult] | RedisTTLCache[QueryResult] = (
             retrieval_cache or TTLCache[str, QueryResult](self.settings.retrieval_cache_ttl_seconds)
         )
@@ -393,7 +398,8 @@ class RAGService:
             raise
         cache_key = (
             f"{workspace.id}:{workspace.index_version}:"
-            f"{sanitized_query}:{self.settings.top_k_final}"
+            f"{sanitized_query}:{self.settings.top_k_final}:"
+            f"{self.reranker.name if self.reranker else 'none'}"
         )
         cached = self.retrieval_cache.get(cache_key)
         if cached is not None:
@@ -477,6 +483,10 @@ class RAGService:
                     refusal=True,
                 )
         llm_result = self.llm.answer_question(sanitized_query, chunks)
+        usage = llm_result.usage.model_copy()
+        usage.prompt_tokens += int(retrieval_metrics["rerank_prompt_tokens"])
+        usage.completion_tokens += int(retrieval_metrics["rerank_completion_tokens"])
+        usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
         output_text, decisions = apply_guardrails(
             llm_result.text,
             [
@@ -502,12 +512,13 @@ class RAGService:
             answer=output_text,
             citations=citations,
             chunks=_redact_chunks(chunks),
-            usage=llm_result.usage,
+            usage=usage,
             latency=LatencyBreakdown(
                 total_ms=(time.perf_counter() - start) * 1000,
                 retrieval_ms=retrieval_metrics["dense_ms"] + retrieval_metrics["sparse_ms"],
                 llm_ms=llm_result.latency_ms,
                 db_ms=retrieval_metrics["db_ms"],
+                rerank_ms=retrieval_metrics["rerank_ms"],
             ),
             cached=False,
             grounded=grounding_issue is None and (bool(citations) or not chunks),
