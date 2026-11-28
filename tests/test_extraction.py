@@ -252,3 +252,72 @@ def test_api_extraction_is_tenant_scoped(client, seeded_app):
         json={"workspace_id": seeded_app.alice_workspace_id},
     )
     assert response.status_code == 403
+
+
+def _audit_events(caplog, action: str) -> list[dict]:
+    return [
+        event
+        for event in (
+            json.loads(record.getMessage())
+            for record in caplog.records
+            if record.name == "rag_agent.audit"
+        )
+        if event["action"] == action
+    ]
+
+
+def test_api_extraction_is_audited(client, seeded_app, caplog):
+    document_id = _upload(client, seeded_app, "pto4.md", DOC + "\nVersion 4.")
+    with caplog.at_level("INFO", logger="rag_agent.audit"):
+        client.post(
+            f"/v1/documents/{document_id}/extract",
+            headers=auth_header(seeded_app.alice_id, seeded_app.service.settings),
+            json={"workspace_id": seeded_app.alice_workspace_id},
+        )
+    events = _audit_events(caplog, "document.extract")
+    assert events and events[0]["outcome"] == "success"
+    assert events[0]["actor_id"] == seeded_app.alice_id
+    assert events[0]["resource_id"] == document_id
+    # The extracted content is never written to the audit log.
+    assert "Paid Time Off" not in json.dumps(events)
+
+
+def test_api_rejected_extraction_is_audited_as_failure(client, seeded_app, caplog):
+    document_id = _upload(client, seeded_app, "pto5.md", DOC + "\nVersion 5.")
+    seeded_app.service.structured_llm = ScriptedLLM("{}", "{}")
+    try:
+        with caplog.at_level("INFO", logger="rag_agent.audit"):
+            response = client.post(
+                f"/v1/documents/{document_id}/extract",
+                headers=auth_header(seeded_app.alice_id, seeded_app.service.settings),
+                json={"workspace_id": seeded_app.alice_workspace_id},
+            )
+    finally:
+        seeded_app.service.structured_llm = DeterministicExtractor()
+    assert response.status_code == 422
+    events = _audit_events(caplog, "document.extract")
+    assert events and events[0]["outcome"] == "failure"
+
+
+def test_extraction_is_rate_limited(seeded_app):
+    from rag_agent.errors import RateLimitExceededError
+    from rag_agent.ratelimit import InMemoryRateLimiter
+
+    service = seeded_app.service
+    document = service.ingest_document(
+        user_id=seeded_app.alice_id,
+        workspace_id=seeded_app.alice_workspace_id,
+        filename="pto6.md",
+        content_type="text/markdown",
+        data=(DOC + "\nVersion 6.").encode(),
+    )[0]
+    service.rate_limiter = InMemoryRateLimiter(1)
+    kwargs = {
+        "user_id": seeded_app.alice_id,
+        "workspace_id": seeded_app.alice_workspace_id,
+        "document_id": document.id,
+        "schema": "policy_facts",
+    }
+    service.extract_document(**kwargs)
+    with pytest.raises(RateLimitExceededError):
+        service.extract_document(**kwargs)

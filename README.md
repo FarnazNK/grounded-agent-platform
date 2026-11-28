@@ -1,10 +1,14 @@
-# Grounded Agent Platform
+# Grounded Agent Platform — RAG API, LLM Evaluation & Policy-Controlled Coding Agent
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [![CI](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/ci.yml)
 [![Security](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/security.yml/badge.svg)](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/security.yml)
 [![Frontend build](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/frontend.yml/badge.svg)](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/frontend.yml)
 
-A multi-tenant RAG API with validated structured extraction, and a policy-controlled coding agent. The model proposes; code outside the model decides what it may see, call, claim and save.
+An open-source Python/FastAPI reference project for building grounded AI agents: multi-tenant retrieval-augmented generation (RAG), PostgreSQL/pgvector hybrid search, citation validation, and policy-controlled coding tools. Explore how to evaluate retrieval quality, reduce unsupported answers, and enforce tool permissions in application code rather than prompts alone.
+
+**Useful for:** developers learning RAG architecture, LLM evaluation, agent security, or building a workspace-scoped AI assistant.
 
 [Web demo](https://grounded-agent-web.vercel.app) · [API docs](https://grounded-agent-api.vercel.app/docs)
 
@@ -19,7 +23,8 @@ A multi-tenant RAG API with validated structured extraction, and a policy-contro
 | Models | Deterministic test providers; optional OpenAI and Anthropic adapters |
 | Developer agent | Repository context selection, planner/coder/reviewer workflow, tool policy, verification |
 | Web demo | React, TypeScript, Vite (browser-only) |
-| Testing & operations | pytest, Ruff, mypy, GitHub Actions, Docker, Prometheus; optional Grafana and Langfuse |
+| Testing & operations | pytest, Ruff, mypy, GitHub Actions, Docker, Prometheus; optional Redis/Valkey, Grafana and Langfuse |
+| Security tooling | CodeQL (Python and TypeScript), Bandit, pip-audit, Dependabot |
 
 ## What runs where
 
@@ -46,7 +51,7 @@ pip install -e '.[dev]'
 rag-agent dev-team --repo . --task "Trace how request authentication is enforced"
 ```
 
-Both run offline with deterministic providers. To use Anthropic or OpenAI, set the `APP_LLM_*` variables in [`.env.example`](.env.example).
+Both run offline with deterministic providers. To use Anthropic or OpenAI, set the `APP_LLM_*` variables in [`.env.example`](.env.example). Docker Compose also starts Valkey, so rate limits and the retrieval cache are shared across API replicas; without `APP_REDIS_URL` they stay in-process. All local ports are bound to `127.0.0.1`.
 
 ## Architecture
 
@@ -99,8 +104,15 @@ With a model configured, the configured chat model does the extraction. In deter
 
 - **Tenant boundaries:** JWT authentication, workspace-role checks and workspace-scoped retrieval.
 - **Agent permissions:** read-only planner/reviewer roles, explicit write opt-in and constrained repository tools; **not an OS-level sandbox**.
+- **Safe configuration:** staging and production refuse to start with a short, low-entropy or example JWT secret, or with admin bootstrap enabled.
+- **Tokens:** the algorithm is pinned (`alg: none` is rejected), and expiry, subject, issuer and audience are all required.
+- **Abuse protection:** per-IP login limits and per-user query and upload limits, shared across replicas through optional Redis/Valkey. If Redis is down they fall back to per-replica limits rather than none. `X-Forwarded-For` is ignored unless you declare trusted proxies, so it can't be spoofed to dodge limits.
+- **Audit trail:** structured events for logins, document changes, every query (with the source documents it disclosed) and every rejected request. Query text and emails are fingerprinted, never logged.
+- **Responses:** strict security headers, `Cache-Control: no-store` on tenant data, HSTS in production, and request IDs accepted only if log-safe.
+
+Full list of controls: [SECURITY.md](SECURITY.md#security-controls-in-the-api).
 - **Output checks:** PII redaction and citation validation; citations do not prove claim-level factual support. Extracted fields are schema-validated and quote-checked before they're saved.
-- **CI:** unit and PostgreSQL integration tests, lint/type checks, retrieval and adversarial evaluations, latency benchmark, dependency scanning and Docker build.
+- **CI:** unit and PostgreSQL integration tests, lint/type checks, retrieval and adversarial evaluations, latency benchmark, CodeQL and Bandit static analysis, dependency scanning and Docker build. Workflow tokens are read-only.
 
 ## Results
 
@@ -122,16 +134,26 @@ CI runs the retrieval, groundedness, refusal, agent-context and latency gates on
 - **One Postgres for data, vectors and search:** one system to run and secure ([ADR 0002](docs/adr/0002-pgvector.md)).
 - **Policy in code, not prompts:** the reviewer agent can't write files even if its prompt is injected.
 - **Outputs are validated:** an answer must cite the documents it was given.
+- **Shared state that degrades safely:** Redis/Valkey is optional, Redis key names never contain user IDs or query text, and cache correctness doesn't depend on invalidation, because every cache key includes the workspace index version ([ADR 0009](docs/adr/0009-shared-state-and-audit.md)).
 - **Validate before saving:** extracted fields must match a strict schema and quote the document, so a model can't save a value the document doesn't state.
-- **Refuse on missing evidence:** if the retrieved text doesn't cover the question's key terms, the API declines before calling the model, so it can't guess and the call costs nothing.
+- **Refuse on missing evidence:** if the retrieved text doesn't cover the question's key terms, the API declines before calling the model, reducing unsupported responses and avoiding that model call.
 
 ## Limitations
 
 - Questions near the corpus's topics but not covered by it (a sabbatical policy, military leave, the CEO's name) still get answered from the closest document. The evidence gate is lexical; catching these needs semantic embeddings or a model that reports missing context.
 - Prompt-injection screening is pattern-based. It catches direct requests for the system prompt, but not injections phrased in novel ways or hidden in documents.
 - The agent's tool policy is not an OS sandbox.
+- Sign-in is email and password with HS256 tokens; single sign-on (OIDC/SAML) and token revocation are not built yet. Audit events go to logs, not a tamper-evident store.
 - Extraction has one schema (`policy_facts`). The rule-based extractor finds numbers with explicit units and may miss limits phrased differently; a configured model covers those, and its output is held to the same checks.
 
 ## Docs
 
 [Architecture](docs/architecture.md) · [Developer agent](docs/developer-agent.md) · [Observability](docs/observability.md) · [Deployment](docs/deployment.md) · [Limitations](docs/limitations.md) · [Optional demos](docs/optional-demos.md)
+
+## Contributing
+
+Issues, reproducible bug reports and focused pull requests are welcome. If this project is useful to you, consider starring it so you can find it again.
+
+## License
+
+[MIT](LICENSE) — reuse and adapt the code under the terms of the license.

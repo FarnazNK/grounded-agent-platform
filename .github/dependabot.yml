@@ -10,3 +10,20 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    # Packages that must move together go in one PR. Split PRs fail to install:
+    # react-dom 19 requires react 19.
+    groups:
+      react:
+        patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
+      build-tooling:
+        patterns: ['vite', '@vitejs/*', 'typescript', '@types/node']
+    # Major versions (React 19, Vite 8, TypeScript 7) are deliberate upgrades done
+    # by hand with testing. Security updates are not affected by this rule.
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
