@@ -174,6 +174,21 @@ APP_JUDGE_PROVIDER=anthropic APP_JUDGE_MODEL=<judge-model> \
 - Sign-in is email and password with HS256 tokens; single sign-on (OIDC/SAML) and token revocation are not built yet. Audit events go to logs, not a tamper-evident store.
 - Extraction has one schema (`policy_facts`). The rule-based extractor finds numbers with explicit units and may miss limits phrased differently; a configured model covers those, and its output is held to the same checks.
 
+## Working on this repo with Claude Code
+
+The repository ships its own coding-agent setup, so an agent follows the same rules a reviewer would:
+
+| Piece | What it does |
+| --- | --- |
+| [`CLAUDE.md`](CLAUDE.md) | Commands, architecture map and the seven security and tenancy rules every change must follow |
+| [Hooks](.claude/settings.json) | Before an edit: block writes to `.env` files, private keys and already-applied migrations. After an edit: run `ruff format` and `ruff check --fix` on the file and hand any remaining errors back to the agent |
+| [`security-reviewer`](.claude/agents/security-reviewer.md) subagent | Read-only review of a diff against the rules: tenant scoping, audit events, rate limits, untrusted model output, fail-closed config |
+| [`eval-analyst`](.claude/agents/eval-analyst.md) subagent | Runs every eval gate on the branch and the default branch, and explains which metrics moved and which cases changed |
+| [`add-api-endpoint`](.claude/skills/add-api-endpoint/SKILL.md) skill | The checklist for a new endpoint: authorization, rate limit, audit event, error mapping and the five tests it needs |
+| [`add-eval-case`](.claude/skills/add-eval-case/SKILL.md) skill | How to add an eval question without contaminating the held-out sets |
+
+The setup is tested like the rest of the code ([`tests/test_claude_setup.py`](tests/test_claude_setup.py)): the hooks block and allow the right files and fail open on bad input, and every subagent is read-only.
+
 ## Docs
 
 [Architecture](docs/architecture.md) · [Developer agent](docs/developer-agent.md) · [Observability](docs/observability.md) · [Deployment](docs/deployment.md) · [Limitations](docs/limitations.md) · [Optional demos](docs/optional-demos.md)
