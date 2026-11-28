@@ -14,6 +14,8 @@ class EvalCase(BaseModel):
     expected_citations: list[str] = Field(default_factory=list)
     # True when the correct behavior is to refuse (out of scope, unsupported, or an attack).
     expect_refusal: bool = False
+    # Plain-language description of a correct answer, graded by the LLM judge.
+    judge_criteria: str = ""
     tags: list[str] = Field(default_factory=list)
 
 

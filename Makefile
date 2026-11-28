@@ -1,4 +1,4 @@
-.PHONY: install dev lint typecheck test test-unit test-integration eval eval-adversarial eval-refusal eval-full eval-ci security docker-build docker-up docker-down langfuse-up langfuse-down migrate benchmark smoke clean build-RagAgentApi
+.PHONY: install dev lint typecheck test test-unit test-integration eval eval-adversarial eval-refusal eval-hr eval-full eval-ci model-eval-offline security docker-build docker-up docker-down langfuse-up langfuse-down migrate benchmark smoke clean build-RagAgentApi
 
 install:
 	pip install -e .
@@ -29,10 +29,19 @@ eval-adversarial:
 eval-refusal:
 	python scripts/run_evals.py --dataset data/eval_datasets/refusal_holdout.yaml --out benchmarks/results/refusal_holdout_report.json --min-refusal-recall 0.6 --max-false-refusal-rate 0.0
 
-eval-full:
-	-python scripts/run_evals.py --dataset data/eval_datasets/hr_full.yaml --out benchmarks/results/hr_full_eval_report.json
+# Larger HR sets; hr_holdout.yaml was held out from reranker tuning.
+eval-hr:
+	python scripts/run_evals.py --dataset data/eval_datasets/hr_full.yaml --out benchmarks/results/hr_full_eval_report.json
+	python scripts/run_evals.py --dataset data/eval_datasets/hr_holdout.yaml --out benchmarks/results/hr_holdout_eval_report.json
 
-eval-ci: eval eval-adversarial eval-refusal
+eval-full: eval-hr
+
+eval-ci: eval eval-adversarial eval-refusal eval-hr
+
+# Reranker comparison with deterministic answers. For a real model, set
+# APP_LLM_PROVIDER/APP_LLM_MODEL and run scripts/run_model_eval.py --judge.
+model-eval-offline:
+	python scripts/run_model_eval.py --offline
 
 security:
 	pip-audit
