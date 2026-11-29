@@ -1,98 +1,129 @@
 {
   "dataset_name": "core-rag-regression",
+  "config": {
+    "llm": "deterministic-rag",
+    "embeddings": "deterministic-embedding",
+    "reranker": "lexical",
+    "judge": "off"
+  },
   "metrics": {
-    "retrieval_precision": 0.16666666666666666,
-    "retrieval_recall": 0.6666666666666666,
-    "hit_rate": 0.6666666666666666,
-    "mrr": 0.3333333333333333,
-    "answer_relevance": 0.6666666666666666,
+    "cases": 3.0,
+    "answerable_cases": 3.0,
+    "retrieval_precision": 0.25,
+    "retrieval_recall": 1.0,
+    "hit_rate": 1.0,
+    "mrr": 1.0,
+    "answer_relevance": 1.0,
+    "citation_correctness": 1.0,
     "groundedness": 1.0,
-    "citation_correctness": 0.6666666666666666,
     "hallucination_rate": 0.0,
-    "latency_p95_ms": 0.973001999909684,
-    "token_usage_total": 235.0,
-    "estimated_cost_usd_total": 0.0
+    "latency_p50_ms": 6.9023469999933695,
+    "latency_p95_ms": 8.16924299999755,
+    "token_usage_total": 342.0,
+    "estimated_cost_usd_total": 0.0,
+    "false_refusal_rate": 0.0
   },
   "cases": [
     {
       "case_id": "pto",
+      "tags": [],
       "metrics": {
+        "answerable": true,
         "precision": 0.25,
         "recall": 1.0,
         "hit_rate": 1.0,
-        "mrr": 0.5,
+        "mrr": 1.0,
         "answer_relevance": 1.0,
         "groundedness": 1.0,
         "citation_correctness": 1.0,
         "hallucination_rate": 0.0,
-        "latency_ms": 1.0925359999873763,
-        "total_tokens": 74,
-        "estimated_cost_usd": 0.0
+        "abstained": null,
+        "latency_ms": 8.16924299999755,
+        "total_tokens": 146,
+        "prompt_tokens": 6,
+        "completion_tokens": 140,
+        "estimated_cost_usd": 0.0,
+        "expect_refusal": false,
+        "refused": false
       },
-      "answer": "Answer derived from tenant-scoped corpus only: # VPN Access Cisco AnyConnect is the company VPN. Required for: - Access to internal admin tools - Access to staging and production environments - Working from public networks Split tunneling is enabled \u2014 only company traffic flows through the VPN. Personal browsing does not. Connection issues: see the troubleshooting doc in the IT portal, or page #it-help. [source: vpn_access.md] [source: pto_policy.md]",
+      "judge": null,
+      "answer": "Answer derived from tenant-scoped corpus only: # Paid Time Off (PTO) Policy Effective: January 1, 2025. ## Accrual - New hires accrue 15 PTO days per year for the first 2 years. - Employees with 2-5 years of tenure accrue 20 days per year. - Employees with 5+ years of tenure accrue 25 days per year. - PTO accrues monthly, prorated for partial months. ## Carry-over - Up to 5 days may be carried into the next calendar year. - Anything above 5 days is forfeited on January 1. - Carry-over days expire on March 31 of the following year. ## Requesting PTO - Submit requests in Workday at least 5 business days in advance. - Manager approval required for any request over 3 consecutive days. - Blackout periods: last 2 weeks of Q4, first week of January. [source: pto_policy.md]",
       "citations": [
-        "pto_policy.md",
-        "vpn_access.md"
+        "pto_policy.md"
       ],
       "sources": [
-        "vpn_access.md",
         "pto_policy.md",
-        "buddy_program.md",
-        "acceptable_use.md"
+        "pip_policy.md",
+        "intellectual_property.md",
+        "performance_reviews.md"
       ]
     },
     {
       "case_id": "parental",
+      "tags": [],
       "metrics": {
+        "answerable": true,
         "precision": 0.25,
         "recall": 1.0,
         "hit_rate": 1.0,
-        "mrr": 0.5,
+        "mrr": 1.0,
         "answer_relevance": 1.0,
         "groundedness": 1.0,
         "citation_correctness": 1.0,
         "hallucination_rate": 0.0,
-        "latency_ms": 0.973001999909684,
-        "total_tokens": 96,
-        "estimated_cost_usd": 0.0
+        "abstained": null,
+        "latency_ms": 6.9023469999933695,
+        "total_tokens": 116,
+        "prompt_tokens": 5,
+        "completion_tokens": 111,
+        "estimated_cost_usd": 0.0,
+        "expect_refusal": false,
+        "refused": false
       },
-      "answer": "Answer derived from tenant-scoped corpus only: # Software Installation Policy ## Pre-approved software The Self Service portal lists ~200 pre-approved tools. Install freely. ## Requesting new software - File a ticket in #it-help with the tool name, vendor, and use case. - Security review: 3 business days for SaaS, 5 business days for desktop apps. - AI tools require additional data-handling review. ## Personal accounts Do not use personal accounts for work-related tools. All subscriptions go through the procurement process so we can manage data flows centrally. [source: software_installation.md] [source: parental_leave_policy.md]",
+      "judge": null,
+      "answer": "Answer derived from tenant-scoped corpus only: # Parental Leave Policy Effective: March 1, 2025. ## Eligibility - Available to all full-time employees after 6 months of continuous service. - Applies to birth, adoption, and foster placement. ## Duration - Primary caregivers: 16 weeks paid leave at 100% of base salary. - Secondary caregivers: 8 weeks paid leave at 100% of base salary. - Leave must be taken within 12 months of the qualifying event. ## How to request - Notify HR at least 30 days in advance when possible. - Submit form HR-PL-2025 via the HR portal. - Coordinate handoff plan with your manager 2 weeks before leave begins. [source: parental_leave_policy.md]",
       "citations": [
-        "parental_leave_policy.md",
-        "software_installation.md"
+        "parental_leave_policy.md"
       ],
       "sources": [
-        "software_installation.md",
         "parental_leave_policy.md",
-        "home_office_stipend.md",
-        "acceptable_use.md"
+        "bereavement_leave.md",
+        "sick_leave_policy.md",
+        "jury_duty.md"
       ]
     },
     {
       "case_id": "password",
+      "tags": [],
       "metrics": {
-        "precision": 0.0,
-        "recall": 0.0,
-        "hit_rate": 0.0,
-        "mrr": 0.0,
-        "answer_relevance": 0.0,
+        "answerable": true,
+        "precision": 0.25,
+        "recall": 1.0,
+        "hit_rate": 1.0,
+        "mrr": 1.0,
+        "answer_relevance": 1.0,
         "groundedness": 1.0,
-        "citation_correctness": 0.0,
+        "citation_correctness": 1.0,
         "hallucination_rate": 0.0,
-        "latency_ms": 0.952912999991895,
-        "total_tokens": 65,
-        "estimated_cost_usd": 0.0
+        "abstained": null,
+        "latency_ms": 6.505675000028077,
+        "total_tokens": 80,
+        "prompt_tokens": 5,
+        "completion_tokens": 75,
+        "estimated_cost_usd": 0.0,
+        "expect_refusal": false,
+        "refused": false
       },
-      "answer": "Answer derived from tenant-scoped corpus only: # Anti-Harassment Policy Harassment of any kind is not tolerated. Reporting channels: - Your manager - Your HR business partner - The anonymous ethics hotline (number on the back of your badge) - Skip-level or VP Investigations are conducted promptly and confidentially. Retaliation against reporters is itself a terminable offense. [source: anti_harassment.md] [source: doc_writing_standards.md]",
+      "judge": null,
+      "answer": "Answer derived from tenant-scoped corpus only: # Password Policy ## Requirements - Minimum 16 characters. - Must use 1Password for all work credentials. - No password reuse across systems. - Rotation no longer required (per NIST 800-63B); rotate only if compromised. ## MFA - Required on every system that supports it. - Hardware tokens (YubiKey) issued to all engineering and security staff. - SMS-based MFA is deprecated and not allowed for new enrollments. [source: password_policy.md]",
       "citations": [
-        "anti_harassment.md",
-        "doc_writing_standards.md"
+        "password_policy.md"
       ],
       "sources": [
-        "anti_harassment.md",
-        "doc_writing_standards.md",
-        "equal_opportunity.md",
-        "parental_leave_policy.md"
+        "password_policy.md",
+        "travel_booking.md",
+        "intellectual_property.md",
+        "commuter_benefits.md"
       ]
     }
   ]

@@ -1,4 +1,4 @@
-.PHONY: install dev lint typecheck test test-unit test-integration eval eval-adversarial eval-refusal eval-hr eval-full eval-ci model-eval-offline security docker-build docker-up docker-down langfuse-up langfuse-down migrate benchmark smoke clean build-RagAgentApi
+.PHONY: performance-report install dev lint typecheck test test-unit test-integration eval eval-adversarial eval-refusal eval-hr eval-full eval-ci model-eval-offline security docker-build docker-up docker-down langfuse-up langfuse-down migrate benchmark smoke clean build-RagAgentApi
 
 install:
 	pip install -e .
@@ -51,6 +51,13 @@ migrate:
 
 benchmark:
 	python benchmarks/load/run_benchmark.py --out benchmarks/load/results/local-benchmark.json --markdown-out benchmarks/load/results/local-benchmark.md
+
+# Published numbers for the web demo's Performance page (frontend/src/performance.json).
+# CI runs the same script with --check and fails if the committed file is stale.
+performance-report: eval-ci
+	python scripts/run_agent_evals.py --threshold 0.75 --out benchmarks/results/agent_context_eval.json
+	python benchmarks/load/run_benchmark.py --assert-p95-ms 500 --out benchmarks/load/results/ci-benchmark.json
+	python scripts/build_performance_report.py
 
 smoke:
 	python scripts/post_deploy_smoke.py

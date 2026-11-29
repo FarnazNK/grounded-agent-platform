@@ -76,6 +76,9 @@ jobs:
           python scripts/run_agent_evals.py --threshold 0.75 --out benchmarks/results/agent_context_eval.json
       - name: Benchmark regression gate
         run: python benchmarks/load/run_benchmark.py --assert-p95-ms 500 --out benchmarks/load/results/ci-benchmark.json
+      - name: Published performance numbers are current
+        # frontend/src/performance.json feeds the web demo's Performance page.
+        run: python scripts/build_performance_report.py --check
       - name: Upload evaluation and benchmark reports
         uses: actions/upload-artifact@v7
         with:

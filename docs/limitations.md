@@ -2,7 +2,9 @@
 
 ## Current limits
 - The default deployment uses synchronous provider calls; high-throughput production should move LLM and embedding calls to async-native SDKs or worker pools.
-- The built-in rate limiter is process-local; multi-instance production should externalize it.
+- Rate limits and the retrieval cache are shared across replicas only when Redis/Valkey is configured (`APP_REDIS_URL`); without it they are per-process, and if Redis becomes unavailable they fall back to per-process limits rather than none.
+- Tenant isolation is enforced in the application layer (`workspace_id` filters in every query); PostgreSQL Row-Level Security is not enabled.
+- Ingestion runs synchronously within the upload request.
 - Large binary formats beyond PDF are deliberately out of scope.
 - The pgvector schema currently uses 256-dimensional embeddings; changing dimensions requires a migration and full re-index.
 - Offline evals run deterministic answers and embeddings, so they measure retrieval, ranking and citation plumbing, not answer quality. Answer quality comes from `scripts/run_model_eval.py` (real model + LLM judge), which isn't run in CI because it costs API credits.
@@ -10,7 +12,8 @@
 - The LLM judge is a model grading a model. It is checked against written criteria per case and unparseable verdicts count as failures, but its verdicts should be spot-checked.
 
 ## 10x plan
-- Move rate limiting and request dedupe to Redis.
+- Make Redis/Valkey required for multi-replica deployments (shared rate limits and cache already support it).
+- Enable PostgreSQL Row-Level Security on tenant tables as a second line of defence.
 - Add async ingestion workers and object storage for originals.
 - Partition large tenants by workspace-level routing keys.
 

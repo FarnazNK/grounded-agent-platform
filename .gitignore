@@ -35,3 +35,9 @@ eval_results*.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Generated eval and benchmark reports (published numbers live in frontend/src/performance.json)
+benchmarks/results/*_report.json
+benchmarks/results/agent_context_eval.json
+benchmarks/load/results/*.json
+benchmarks/load/results/*.md

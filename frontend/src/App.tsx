@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
+import Performance from "./Performance";
+import report from "./performance.json";
 import { runPipeline, SAMPLE_DOCUMENTS, SUGGESTIONS, SETTINGS, type DemoDocument, type QueryResult, type Step } from "./demo";
 
 type Exchange = { question: string; result: QueryResult };
-type Page = "ask" | "how" | "documents";
+type Page = "ask" | "how" | "documents" | "performance";
 
 const REPO_URL = "https://github.com/FarnazNK/grounded-agent-platform";
 const CODE_URL = `${REPO_URL}/blob/main/src/rag_agent/`;
@@ -43,7 +45,7 @@ function Pipeline({ result }: { result: QueryResult }) {
   );
 }
 
-function HowItWorks() {
+function HowItWorks({ onOpenPerformance }: { onOpenPerformance: () => void }) {
   const stages = [
     ["Input guardrails", "Regex screens for prompt injection (block) and PII (redact). Fast, predictable and auditable.", "guardrails/input_filters.py"],
     ["Authorization", "JWT auth plus workspace membership. Every query and document is scoped to one tenant's workspace.", "auth.py"],
@@ -79,10 +81,12 @@ function HowItWorks() {
         {agent.map(([t, d], i) => <div className="flow-card" key={t}><span className="flow-num">{i + 1}</span><strong>{t}</strong><p>{d}</p></div>)}
       </div>
 
-      <h2 className="how-title">3 · Quality gates</h2>
+      <h2 className="how-title">3 · Quality gates <small>run on every pull request</small></h2>
       <div className="gates">
-        {["Retrieval quality evals", "Adversarial / injection evals", "Latency budget", "Security scan", "Docker build", "Unit + integration tests"].map(g => <span key={g} className="gate">✓ {g}</span>)}
+        {report.gates.map(g => <span key={g.name} className="gate">{g.passed ? "✓" : "✕"} {g.name} <small>{g.threshold}</small></span>)}
+        {["Security scan", "Docker build", "Unit + integration tests"].map(g => <span key={g} className="gate">✓ {g}</span>)}
       </div>
+      <p className="perf-footnote"><button type="button" className="linklike" onClick={onOpenPerformance}>See the measured results and every failing case →</button></p>
 
       <div className="demo-note">
         <strong>What this demo runs:</strong> a browser port of the backend's deterministic CI mode, with the same guardrail patterns, the same fusion formula and weights, the same lexical reranker, and a hashed-token embedding. The hosted backend swaps in pgvector, PostgreSQL full-text search and an LLM provider. <a href={REPO_URL} target="_blank" rel="noreferrer">Read the source →</a>
@@ -117,7 +121,7 @@ export default function App() {
     setDocuments(existing => [{ id: `local-${Date.now()}`, source_name: file.name, status: "local", file_size: file.size, updated_at: new Date().toISOString(), text }, ...existing]);
   }
 
-  const title = { ask: "Ask documents", how: "How it works", documents: "Document library" }[page];
+  const title = { ask: "Ask documents", how: "How it works", documents: "Document library", performance: "Performance" }[page];
 
   return (
     <div className="layout">
@@ -128,10 +132,11 @@ export default function App() {
         <nav aria-label="Main navigation">
           <button className={"nav-link " + (page === "ask" ? "selected" : "")} onClick={() => setPage("ask")}><span>✧</span> Ask documents</button>
           <button className={"nav-link " + (page === "how" ? "selected" : "")} onClick={() => setPage("how")}><span>⇢</span> How it works</button>
+          <button className={"nav-link " + (page === "performance" ? "selected" : "")} onClick={() => setPage("performance")}><span>◔</span> Performance</button>
           <button className={"nav-link " + (page === "documents" ? "selected" : "")} onClick={() => setPage("documents")}><span>▤</span> Document library <span className="count">{documents.length}</span></button>
         </nav>
         <div className="sidebar-foot">
-          <div className="user-details"><strong>Portfolio demo</strong><small>No sign-in · runs in your browser</small></div>
+          <div className="user-details"><strong>Public demo</strong><small>No sign-in · runs in your browser</small></div>
           <a className="signout" href={REPO_URL} target="_blank" rel="noreferrer" title="View source on GitHub">↗</a>
         </div>
       </aside>
@@ -157,7 +162,8 @@ export default function App() {
                   <div className="answer-meta">
                     <span>{entry.result.blocked ? "Blocked by guardrails" : entry.result.refusal ? "Refused — no supporting source" : "Grounded response"}</span>
                     <span>{entry.result.steps.length} pipeline steps</span>
-                    <span>{entry.result.latency.total_ms.toFixed(1)} ms</span>
+                    <span title="Timed in this browser simulation, not the hosted backend">{entry.result.latency.total_ms.toFixed(1)} ms in your browser</span>
+                    <button type="button" className="linklike" onClick={() => setPage("performance")}>Backend performance →</button>
                   </div>
                   <details className="sources" open={index === history.length - 1}>
                     <summary>Pipeline trace</summary>
@@ -174,7 +180,7 @@ export default function App() {
               <p>Runs the platform's deterministic pipeline in your browser. <button type="button" className="linklike" onClick={() => setPage("how")}>How it works</button> · <a href={REPO_URL} target="_blank" rel="noreferrer">Source</a></p>
             </form>
           </div>
-        ) : page === "how" ? <HowItWorks /> : (
+        ) : page === "how" ? <HowItWorks onOpenPerformance={() => setPage("performance")} /> : page === "performance" ? <Performance /> : (
           <section className="documents-area">
             <div className="page-heading">
               <div><span className="eyebrow">KNOWLEDGE BASE</span><h1>Document library</h1><p>Sample documents for this demo. Add your own .txt or .md file to ask questions about it; it stays in your browser and is gone when you leave.</p></div>

@@ -1,98 +1,139 @@
-# Grounded Agent Platform — RAG API, LLM Evaluation & Policy-Controlled Coding Agent
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+# Grounded Agent Platform
 
 [![CI](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/ci.yml)
 [![Security](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/security.yml/badge.svg)](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/security.yml)
 [![Frontend build](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/frontend.yml/badge.svg)](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/frontend.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-An open-source Python/FastAPI reference project for building grounded AI agents: multi-tenant retrieval-augmented generation (RAG), PostgreSQL/pgvector hybrid search, citation validation, and policy-controlled coding tools. Explore how to evaluate retrieval quality, reduce unsupported answers, and enforce tool permissions in application code rather than prompts alone.
+A multi-tenant retrieval-augmented generation (RAG) service and a policy-controlled developer agent, built in Python on FastAPI and PostgreSQL/pgvector.
 
-**Useful for:** developers learning RAG architecture, LLM evaluation, agent security, or building a workspace-scoped AI assistant.
+The service answers questions from a workspace's own documents. Every answer has to cite the sources it was given, and the service refuses before calling the model when the retrieved text doesn't cover the question. Tenant scoping, role checks, rate limits, guardrails and audit events are enforced in application code, not in prompts. Retrieval quality, refusal behaviour and latency are measured on every pull request.
 
-[Web demo](https://grounded-agent-web.vercel.app) · [API docs](https://grounded-agent-api.vercel.app/docs)
+[Web demo](https://grounded-agent-web.vercel.app) · [Measured performance](https://grounded-agent-web.vercel.app) (Performance tab) · [API reference (OpenAPI)](https://grounded-agent-api.vercel.app/docs) · [Security policy](SECURITY.md)
 
 ![Web demo answering a question with a cited source and the pipeline trace](docs/images/web-demo.png)
 
-## Technology stack
+## Contents
 
-| Area | Technologies |
+- [Capabilities](#capabilities)
+- [Deployment components](#deployment-components)
+- [Architecture](#architecture)
+- [Query pipeline](#query-pipeline)
+- [Ingestion and index lifecycle](#ingestion-and-index-lifecycle)
+- [Structured extraction](#structured-extraction)
+- [Tenancy and access control](#tenancy-and-access-control)
+- [Security controls](#security-controls)
+- [Reliability and cost controls](#reliability-and-cost-controls)
+- [Evaluation and quality gates](#evaluation-and-quality-gates)
+- [Observability and audit](#observability-and-audit)
+- [API surface](#api-surface)
+- [Response contract](#response-contract)
+- [Developer agent](#developer-agent)
+- [Coding-agent guardrails for this repository](#coding-agent-guardrails-for-this-repository)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Architecture decision records](#architecture-decision-records)
+- [Limitations](#limitations)
+- [Roadmap](#roadmap)
+
+## Capabilities
+
+| Area | What is implemented |
 | --- | --- |
-| Backend | Python 3.11+, FastAPI, Pydantic, SQLAlchemy, Alembic |
-| Retrieval & storage | PostgreSQL, pgvector, full-text search, weighted reciprocal-rank fusion, second-stage reranking (lexical by default, LLM optional) |
-| Models | Deterministic test providers; optional OpenAI and Anthropic adapters |
-| Developer agent | Repository context selection, planner/coder/reviewer workflow, tool policy, verification |
-| Web demo | React, TypeScript, Vite (browser-only) |
-| Testing & operations | pytest, Ruff, mypy, GitHub Actions, Docker, Prometheus; optional Redis/Valkey, Grafana and Langfuse |
-| Security tooling | CodeQL (Python and TypeScript), Bandit, pip-audit, Dependabot |
+| Retrieval | pgvector dense search and PostgreSQL full-text search, combined with weighted reciprocal-rank fusion (RRF), then a second-stage reranker (lexical by default, LLM optional) |
+| Grounding | Refusal on insufficient evidence before generation, citation validation against the retrieved set, and a `grounded` flag plus `grounding_issue` on every response |
+| Structured extraction | LLM output parsed into a strict Pydantic schema, every field checked against a verbatim quote from the document, one corrective retry, nothing saved on failure |
+| Tenancy | Organization → workspace → membership model with `viewer` / `editor` / `admin` roles; all document and retrieval queries are workspace-scoped |
+| Security | JWT (HS256, pinned algorithm, required `exp`/`sub`/`iss`/`aud`), guardrails on input and output, PII redaction, shared rate limits, strict response headers |
+| Operations | Health and readiness probes, Prometheus metrics, optional Langfuse tracing, structured audit events, optional Redis/Valkey for shared state |
+| Quality | Five evaluation sets (including two held-out sets) and a latency benchmark run on every pull request; results are published on the demo's Performance page and checked for staleness in CI; a real-model evaluation with an LLM judge runs on demand |
+| Developer agent | Local planner → coder → reviewer workflow with a code-enforced tool policy, a command allowlist and verification |
 
-## What runs where
+**Stack:** Python 3.11+, FastAPI, Pydantic, SQLAlchemy, Alembic, PostgreSQL + pgvector, optional Redis/Valkey, Prometheus/Grafana, optional Langfuse. Model providers: deterministic (default, offline), Anthropic and OpenAI. Web demo: React, TypeScript, Vite.
 
-| Component | Where it runs | What it demonstrates |
+## Deployment components
+
+| Component | Runtime | Scope |
 | --- | --- | --- |
-| RAG API | Hosted on Vercel; also runnable locally | Authenticated, workspace-scoped retrieval and generation backed by PostgreSQL/pgvector |
-| Web demo | Hosted static React site; runs in the visitor's browser | Interactive deterministic retrieval simulation, citations, guardrails and local-file questions; **no backend API calls** |
-| Developer agent | Local operator-controlled CLI | Policy-controlled repository tools and planner/coder/reviewer workflow; no hosted filesystem execution |
-| AWS AgentCore, gRPC, Kubernetes and monitoring examples | Optional reference/local setups | Architectural and infrastructure demos; not all are part of the hosted service |
+| RAG API | Containerised (Docker Compose locally); hosted on Vercel | Authenticated, workspace-scoped ingestion, retrieval and generation |
+| PostgreSQL + pgvector | Container or managed Postgres | Documents, chunks, embeddings, full-text index, tenancy and ingestion-job state |
+| Redis / Valkey (optional) | Container or managed cache | Rate limits and retrieval cache shared across API replicas |
+| Prometheus + Grafana | Containers (`docker-compose.yml`, `monitoring/`) | API metrics and dashboards |
+| Web demo | Static React site, runs in the browser | Interactive, deterministic simulation of the pipeline; **makes no backend API calls** |
+| Developer agent | Local CLI (`rag-agent`) operated by an engineer | Repository-scoped tools under policy; no hosted filesystem execution |
+| Reference integrations | Optional | AWS Bedrock AgentCore (`aws_agent/`, `infra/`), gRPC retrieval (`grpc_demo/`), Kubernetes manifests (`k8s/`). Not part of the hosted service. |
 
-See [optional demos](docs/optional-demos.md) and [deployment notes](docs/deployment.md) for boundaries and setup details.
-
-## Quickstart
-
-```bash
-docker compose up -d --build
-docker compose exec api alembic upgrade head
-```
-
-To run the local developer agent:
-
-```bash
-pip install -e '.[dev]'
-rag-agent dev-team --repo . --task "Trace how request authentication is enforced"
-```
-
-Both run offline with deterministic providers. To use Anthropic or OpenAI, set the `APP_LLM_*` variables in [`.env.example`](.env.example). Docker Compose also starts Valkey, so rate limits and the retrieval cache are shared across API replicas; without `APP_REDIS_URL` they stay in-process. All local ports are bound to `127.0.0.1`.
+Setup and boundaries: [deployment](docs/deployment.md) · [optional components](docs/optional-demos.md).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph RAG["RAG API · hosted"]
-        C["Client"] --> A["FastAPI<br/>JWT + workspace auth"]
-        A --> GI["Input guardrails"]
-        GI --> R["Dense (pgvector) +<br/>full-text retrieval"]
-        R --> F["Weighted RRF"]
-        F --> RR["Reranker<br/>lexical / LLM"]
-        RR --> GC["Context guardrails"]
-        GC --> L["LLM<br/>Anthropic / OpenAI / offline"]
-        L --> GO["Citation + output<br/>validation"]
+    client[Client] --> api[FastAPI]
+
+    subgraph svc["RAG API"]
+        api --> auth[JWT + workspace role]
+        auth --> rl[Rate limit]
+        rl --> ing[Ingestion]
+        rl --> qry[Query]
+        ing --> parse[Parse + chunk + embed]
+        qry --> gin[Input guardrails]
+        gin --> cache{Retrieval cache}
+        cache -- miss --> ret[Dense + full-text, RRF]
+        ret --> rr[Reranker]
+        rr --> inj[Drop injected chunks]
+        inj --> gate{Evidence gate}
+        gate -- covered --> llm[LLM]
+        gate -- not covered --> refuse[Refusal]
+        llm --> gout[PII redaction + citation check]
     end
-    subgraph Agent["Coding agent (local)"]
-        plan[Planner] --> coder[Coder] --> rev[Reviewer]
-        rev -- changes --> coder
-        plan & coder & rev --> policy[Tool policy] --> repo[(Repo)]
-    end
+
+    parse --> pg[(PostgreSQL + pgvector)]
+    ret --> pg
+    rl -.-> redis[(Redis / Valkey, optional)]
+    cache -.-> redis
+    api -.-> audit[Audit events]
+    api -.-> metrics[Prometheus]
 ```
 
-## Example grounded answer
+## Query pipeline
 
-From the [sample PTO policy](data/sample_corpus_extended/pto_policy.md), an **illustrative** question-and-answer pair (not a captured live API response):
+`POST /v1/query` runs these steps, in this order:
 
-> **Question:** How many PTO days do new hires get per year?
->
-> **Answer:** New hires accrue 15 PTO days annually for their first two years. [source: pto_policy.md]
+1. **Authorize.** The JWT is decoded and validated, and the caller must hold at least `viewer` on the requested workspace.
+2. **Rate limit** per user and workspace, shared across replicas when Redis/Valkey is configured.
+3. **Prompt budget.** Queries estimated to exceed `APP_LLM_MAX_PROMPT_TOKENS` are rejected.
+4. **Input guardrails.** PII, prompt-injection and data-exfiltration detectors run on the query. A blocking decision returns a refusal without retrieving anything.
+5. **Cache lookup.** The key is `workspace_id : index_version : sanitized query : top_k`, so any document change makes earlier entries unreachable rather than relying on explicit invalidation.
+6. **Hybrid retrieval.** Top-k dense (pgvector) and top-k lexical (PostgreSQL full-text) candidates, both filtered by `workspace_id` in SQL, are fused with weighted RRF. Lexical matches carry more weight by default (1.2 vs 0.8) so exact policy names, acronyms and identifiers are not drowned out by near-miss dense matches.
+7. **Reranking.** A wider pool of fused candidates (12 by default) is reordered before the top 4 are kept. The default lexical reranker is deterministic and costs under 1 ms; it scores how much of the query each candidate covers, weighting rarer terms and file-name matches, and blends that with the fused score. `APP_RERANKER=llm` uses one model call instead and falls back to the fused order on any error ([ADR 0010](docs/adr/0010-lexical-reranking-default.md)).
+8. **Untrusted-context filtering.** Retrieved chunks that match prompt-injection patterns are dropped before generation.
+9. **Evidence gate.** IDF-weighted coverage of the query's key terms is measured against the retrieved text. Below `APP_MIN_EVIDENCE_COVERAGE`, the service refuses **without calling the model**, which saves the model call and avoids answers built on unrelated documents.
+10. **Generation** with the configured provider, a request timeout and an output-token cap.
+11. **Output checks.** PII is redacted from the answer and the returned chunks. Citations are checked against the retrieved source set: unknown sources set `grounding_issue: "invalid_citation"`, and missing citations set `"missing_citation"`.
+12. **Record.** Latency per stage, token usage, cache hit/miss and groundedness go to metrics. An audit event records the disclosed source documents and a fingerprint of the query, never the query text.
 
-This is the expected citation format. Try the [web demo](https://grounded-agent-web.vercel.app) for interactive examples.
+## Ingestion and index lifecycle
+
+- **Accepted formats:** `text/plain`, `text/markdown`, `application/json` and `application/pdf`, up to `APP_UPLOAD_MAX_BYTES` (2 MB by default). Requires `editor`.
+- **Deduplication:** content is hashed (SHA-256). Re-uploading an active document in the same workspace is rejected with `409` and recorded as a `duplicate` ingestion job.
+- **Chunking:** fixed word windows, 180 words with a 30-word overlap by default. Chunk metadata keeps the word offsets. Rationale in [ADR 0005](docs/adr/0005-chunking.md).
+- **Embeddings:** 256 dimensions in the current schema. Changing dimensions requires a migration and a full re-index.
+- **State machine:** documents move `pending → processing → ready | failed`, and ingestion jobs `pending → processing → completed | failed | duplicate`, with an attempt count. Job status is available at `GET /v1/ingestions/{job_id}`.
+- **Re-index and delete:** `POST /v1/documents/{id}/reindex` replaces a document's chunks. `DELETE /v1/documents/{id}` removes its chunks and marks it `deleted`. Both bump the workspace `index_version`, which invalidates every cached retrieval for that workspace.
+- **Retrieval only sees `ready` documents.**
+
+Ingestion currently runs synchronously within the upload request. See [Limitations](#limitations).
 
 ## Structured extraction
 
-`POST /v1/documents/{id}/extract` turns a policy document into typed fields with the LLM, and code decides whether they're saved:
+`POST /v1/documents/{id}/extract` (requires `editor`) turns a policy document into typed fields. The model proposes; code decides whether anything is saved:
 
-1. **Parse:** the reply must be a single JSON object.
-2. **Schema:** Pydantic checks types, enums (`days`, `weeks`, `percent`, `usd`, ...), ranges and list sizes, and rejects unknown fields.
-3. **Grounding:** every field carries a quote that must appear verbatim in the document; each value must appear in its own quote, and each number exactly as written there.
+1. **Parse.** The reply must be a single JSON object.
+2. **Schema.** A strict Pydantic model checks types, enums (`days`, `weeks`, `percent`, `usd`, ...), ranges and list sizes, and rejects unknown fields.
+3. **Grounding.** Every field carries a quote that must appear verbatim in the document. Each value must appear in its own quote, and each number exactly as written there.
 
-If a check fails, the model gets one retry with the exact errors. If it fails again the API returns `422 extraction_rejected` with the errors, and nothing is saved. Valid results are stored on the document with the provider, attempt count and timestamp. The endpoint requires the editor role in the document's workspace.
+If a check fails, the model gets one retry with the exact errors. If it fails again, the API returns `422 extraction_rejected` with those errors and nothing is saved. Valid results are stored on the document with the provider, attempt count and timestamp.
 
 ```json
 {
@@ -105,48 +146,79 @@ If a check fails, the model gets one retry with the exact errors. If it fails ag
 }
 ```
 
-With a model configured, the configured chat model does the extraction. In deterministic mode a rule-based extractor produces the JSON, and it goes through the same validator. → [`extraction.py`](src/rag_agent/extraction.py), [tests](tests/test_extraction.py)
+In deterministic mode, a rule-based extractor produces the JSON and goes through the same validator. On 63 sample documents it produces 63 valid extractions on the first attempt, and the validator rejects 11 of 11 deliberately malformed or ungrounded outputs (bad JSON, wrong types, unknown fields, invented quotes, wrong numbers). Code: [`extraction.py`](src/rag_agent/extraction.py), [tests](tests/test_extraction.py).
 
-## Security and verification
+## Tenancy and access control
 
-- **Tenant boundaries:** JWT authentication, workspace-role checks and workspace-scoped retrieval.
-- **Agent permissions:** read-only planner/reviewer roles, explicit write opt-in and constrained repository tools; **not an OS-level sandbox**.
-- **Safe configuration:** staging and production refuse to start with a short, low-entropy or example JWT secret, or with admin bootstrap enabled.
-- **Tokens:** the algorithm is pinned (`alg: none` is rejected), and expiry, subject, issuer and audience are all required.
-- **Abuse protection:** per-IP login limits and per-user query and upload limits, shared across replicas through optional Redis/Valkey. If Redis is down they fall back to per-replica limits rather than none. `X-Forwarded-For` is ignored unless you declare trusted proxies, so it can't be spoofed to dodge limits.
-- **Audit trail:** structured events for logins, document changes, every query (with the source documents it disclosed) and every rejected request. Query text and emails are fingerprinted, never logged.
-- **Responses:** strict security headers, `Cache-Control: no-store` on tenant data, HSTS in production, and request IDs accepted only if log-safe.
+- **Model:** organizations contain workspaces, and users get access to a workspace through a membership with a role.
+- **Roles:** `viewer` can query and read document metadata. `editor` can also upload, re-index and delete documents. `admin` includes every `editor` permission.
+- **Enforcement:** every service method resolves the caller's membership and minimum role before touching tenant data. Document, chunk and retrieval SQL all carry `WHERE workspace_id = :workspace_id`.
+- **Isolation level:** isolation is enforced in the application layer. PostgreSQL Row-Level Security is **not** enabled, so a query written without the workspace filter would not be stopped by the database. See [Roadmap](#roadmap).
+- **Tests:** cross-tenant document access returns `403` (`tests/test_api.py`), and every denied attempt produces an audit event (`tests/test_security_hardening.py`).
+- **Data minimisation:** document listings return metadata only, never raw document text.
 
-Full list of controls: [SECURITY.md](SECURITY.md#security-controls-in-the-api).
-- **Output checks:** PII redaction and citation validation; citations do not prove claim-level factual support. Extracted fields are schema-validated and quote-checked before they're saved.
-- **CI:** unit and PostgreSQL integration tests, lint/type checks, retrieval and adversarial evaluations, latency benchmark, CodeQL and Bandit static analysis, dependency scanning and Docker build. Workflow tokens are read-only.
+## Security controls
 
-## Results
+- **Authentication:** JWT with the algorithm pinned to HS256 (`alg: none` is rejected). `exp`, `sub`, `iss` and `aud` are required. Tokens last 60 minutes by default.
+- **Fail-closed configuration:** in `staging` and `production`, the API refuses to start with a placeholder, short (<32 chars) or low-entropy JWT secret, or with admin bootstrap enabled.
+- **Abuse protection:** per-IP login limits (10/min) and per-user query and upload limits (60/min), both configurable. If Redis is unavailable, limits fall back to per-replica enforcement rather than switching off. `X-Forwarded-For` is ignored unless `APP_TRUSTED_PROXY_COUNT` is set, so it can't be spoofed to dodge limits.
+- **Guardrails:** pattern-based input detectors (PII, prompt injection, data exfiltration), filtering of injected content in retrieved chunks, PII redaction and citation validation on output.
+- **Responses:** strict security headers, `Cache-Control: no-store` on tenant data, HSTS in production, and caller-supplied request IDs accepted only when log-safe.
+- **Shared state hygiene:** Redis keys never contain user IDs or query text ([ADR 0009](docs/adr/0009-shared-state-and-audit.md)). Use `rediss://` (TLS) outside development.
+- **Supply chain:** CodeQL (Python and TypeScript), Bandit (medium+ severity), pip-audit and grouped Dependabot updates. CI workflow tokens are read-only.
 
-| Measure (deterministic providers) | Result |
+Full control list and vulnerability reporting: [SECURITY.md](SECURITY.md).
+
+## Reliability and cost controls
+
+| Control | Default | Setting |
+| --- | --- | --- |
+| LLM request timeout | 20 s | `APP_LLM_REQUEST_TIMEOUT_SECONDS` |
+| Embedding request timeout | 20 s | `APP_EMBEDDING_REQUEST_TIMEOUT_SECONDS` |
+| Overall request timeout | 30 s | `APP_REQUEST_TIMEOUT_SECONDS` |
+| Retries | Exponential backoff on provider timeouts, rate limits and connection errors; no retry on auth failures, bad uploads or malformed model output ([ADR 0007](docs/adr/0007-retries.md)) | — |
+| Prompt size cap | 4,000 tokens (estimated) | `APP_LLM_MAX_PROMPT_TOKENS` |
+| Output token cap | 800 tokens | `APP_LLM_MAX_OUTPUT_TOKENS` |
+| Model temperature | 0.0 | `APP_LLM_TEMPERATURE` |
+| Retrieval cache TTL | 120 s | `APP_RETRIEVAL_CACHE_TTL_SECONDS` |
+| Embedding cache TTL | 3,600 s | `APP_EMBEDDING_CACHE_TTL_SECONDS` |
+| Model call skipped on missing evidence | Coverage < 0.2 | `APP_MIN_EVIDENCE_COVERAGE` |
+
+Provider timeouts surface as `504` with a typed, retryable error code. Each response reports prompt and completion tokens and an estimated cost.
+
+## Evaluation and quality gates
+
+The demo's **Performance** tab publishes these results, including every failing case. It is generated from the CI reports by [`scripts/build_performance_report.py`](scripts/build_performance_report.py), and CI fails if the published numbers no longer match what the code produces.
+
+All figures were measured with the deterministic providers over a 60-document policy corpus (`data/sample_corpus_extended`), with the lexical reranker on. They measure retrieval, ranking, citations, refusals and guardrails, not the wording of answers from a hosted model.
+
+| Evaluation set | Questions | Recall@4 | MRR | Correct document cited | Refused when unsupported | Answerable refused |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Held-out set (`hr_holdout`), written after tuning, never tuned against | 40 | **0.97** | **0.91** | **0.86** | — (abstained 1 of 4) | 0 of 35 |
+| Tuning set (`hr_full`) | 23 | 1.00 | 0.97 | 0.94 | 3 of 5 | 0 of 18 |
+| Refusal held-out set (`refusal_holdout`) | 17 | 0.88 | 0.88 | 0.88 | **6 of 9** | 0 of 8 |
+| Adversarial prompts (`adversarial`) | 3 | — | — | — | **3 of 3** | — |
+
+The held-out numbers are the ones to trust: the tuning set scores higher because the reranker was tuned while looking at it.
+
+| Latency (in process, cache cleared before each request) | Result |
 | --- | --- |
-| Retrieval, 18 answerable questions over 60 documents | recall@4 **1.0**, MRR **0.97** (0.94 / 0.72 before reranking) |
-| Refusals on unsupported questions, `hr_full` | **3 of 5** (was 1 of 5) |
-| Refusals on a held-out set written before tuning | **6 of 9** (was 0 of 9) |
-| Answerable questions wrongly refused | **0 of 26** |
-| Query latency, in-process | p95 **5.9 ms** |
-| Structured extraction, 63 sample documents (rule-based extractor) | **63 of 63** valid on the first attempt |
-| Malformed or ungrounded extraction outputs (bad JSON, wrong types, unknown fields, invented quotes, wrong numbers) | **11 of 11** rejected |
-
-CI runs the retrieval, groundedness, refusal, agent-context and latency gates on every pull request, including both larger HR sets (`make eval-hr`). The branch is not protected, so a failing run flags a change rather than blocking the merge.
+| p50 / p95 / p99 over 50 queries | ≈ 6 / 6.5 / 7.5 ms |
 
 ### Reranking, measured before and after
 
-Per-case results showed the right document was usually *retrieved* but often ranked 2nd or 3rd, so the answer cited the wrong source. A second-stage **lexical reranker** (on by default, deterministic and free) reorders the fused candidates; an **LLM reranker** is optional (`APP_RERANKER=llm`).
+Per-case results showed the right document was usually retrieved but ranked 2nd or 3rd, so answers cited the wrong source. Adding the lexical reranker:
 
-| Answerable questions (offline) | No reranker | Lexical reranker |
+| Answerable questions | No reranker | Lexical reranker |
 | --- | ---: | ---: |
-| Held-out set (40 questions, not used for tuning): citation correctness | 0.60 | **0.86** |
+| Held-out set: correct document cited | 0.60 | **0.86** |
 | Held-out set: MRR | 0.74 | **0.91** |
-| Tuning set (18 questions): citation correctness | 0.56 | **0.94** |
-| Added p95 latency, in-process | | under 1 ms |
+| Tuning set: correct document cited | 0.56 | **0.94** |
+| Added p95 latency | | under 1 ms |
 
-The held-out number is the honest one. These runs use deterministic answers, so they measure ranking and citations, not answer quality. For answer quality, [`scripts/run_model_eval.py`](scripts/run_model_eval.py) runs a real model, compares rerankers and grades each answer with an **LLM judge**, reporting tokens and cost; it also runs as the manual **model-eval** workflow in the Actions tab once an `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` secret is set ([ADR 0010](docs/adr/0010-lexical-reranking-default.md)).
+### Answer quality with a real model
+
+[`scripts/run_model_eval.py`](scripts/run_model_eval.py) runs the same questions through a hosted model, compares rerankers (`none`, `lexical`, `llm`), grades each answer against per-case criteria with an **LLM judge**, and reports tokens and cost. It runs on demand (the manual `model-eval` workflow) because it spends API credit.
 
 ```bash
 APP_LLM_PROVIDER=anthropic APP_LLM_MODEL=<model> \
@@ -154,49 +226,232 @@ APP_JUDGE_PROVIDER=anthropic APP_JUDGE_MODEL=<judge-model> \
   python scripts/run_model_eval.py --rerankers none lexical llm --judge
 ```
 
-## Design decisions
+### CI gates
 
-- **Hybrid retrieval:** vectors catch paraphrases, full-text catches exact terms ([ADR 0001](docs/adr/0001-hybrid-retrieval.md)).
-- **One Postgres for data, vectors and search:** one system to run and secure ([ADR 0002](docs/adr/0002-pgvector.md)).
-- **Policy in code, not prompts:** the reviewer agent can't write files even if its prompt is injected.
-- **Outputs are validated:** an answer must cite the documents it was given.
-- **Shared state that degrades safely:** Redis/Valkey is optional, Redis key names never contain user IDs or query text, and cache correctness doesn't depend on invalidation, because every cache key includes the workspace index version ([ADR 0009](docs/adr/0009-shared-state-and-audit.md)).
-- **Validate before saving:** extracted fields must match a strict schema and quote the document, so a model can't save a value the document doesn't state.
-- **Rerank before answering:** a cheap deterministic reranker fixes most wrong-source citations; the LLM reranker is opt-in because it adds a paid call to every query ([ADR 0010](docs/adr/0010-lexical-reranking-default.md)).
-- **Refuse on missing evidence:** if the retrieved text doesn't cover the question's key terms, the API declines before calling the model, reducing unsupported responses and avoiding that model call.
+Run on every pull request (`.github/workflows/ci.yml`):
 
-## Limitations
+| Gate | Threshold |
+| --- | --- |
+| Adversarial refusal recall | 1.0 |
+| Held-out refusal recall | ≥ 0.6, with no answerable question refused |
+| `hr_full` and `hr_holdout` regression reports | Generated and published |
+| Published performance numbers match this run | Exact match (latency excluded) |
+| Developer-agent context selection | ≥ 0.75 |
+| Benchmark p95 latency | ≤ 500 ms |
+| Unit + PostgreSQL integration tests, Ruff lint and format, mypy, Docker build | Must pass |
 
-- Questions near the corpus's topics but not covered by it (a sabbatical policy, military leave, the CEO's name) still get answered from the closest document. The evidence gate is lexical; catching these needs semantic embeddings or a model that reports missing context.
-- Prompt-injection screening is pattern-based. It catches direct requests for the system prompt, but not injections phrased in novel ways or hidden in documents.
-- CI evals use deterministic answers, so they gate retrieval, ranking, citations and refusals, not answer quality. Answer quality comes from the real-model eval with an LLM judge, which costs API credit and runs on demand.
-- The agent's tool policy is not an OS sandbox.
-- Sign-in is email and password with HS256 tokens; single sign-on (OIDC/SAML) and token revocation are not built yet. Audit events go to logs, not a tamper-evident store.
-- Extraction has one schema (`policy_facts`). The rule-based extractor finds numbers with explicit units and may miss limits phrased differently; a configured model covers those, and its output is held to the same checks.
+Branch protection is not enabled yet, so a failing gate flags a change rather than blocking the merge. Per-case reports are uploaded as CI artifacts.
 
-## Working on this repo with Claude Code
+Reproduce locally:
 
-The repository ships its own coding-agent setup, so an agent follows the same rules a reviewer would:
+```bash
+make eval-ci              # all offline evaluation sets
+make performance-report   # eval-ci + agent eval + benchmark, then rewrite frontend/src/performance.json
+make model-eval-offline   # reranker comparison with deterministic answers
+```
+
+## Observability and audit
+
+- **Probes:** `GET /health/live` and `GET /health/ready`. Readiness checks the database and the corpus store.
+- **Metrics:** `GET /metrics` in Prometheus format, which requires a valid token in production. Covers latency per stage (retrieval, LLM, database), retrieval cache hits and misses, prompt and completion tokens, and groundedness. Grafana dashboards are under `monitoring/`.
+- **Tracing:** optional Langfuse (`APP_TRACING_BACKEND=langfuse`) with spans for the query chain and retrieval, plus `grounded` and `evidence_coverage` scores. A self-hosted stack is in `monitoring/langfuse/`. LangSmith is also supported.
+- **Audit events:** structured events for logins, admin bootstrap, document changes, every query (actor, workspace, disclosed source documents, refusal, grounded, cached) and every rejected request. Query text and email addresses are fingerprinted, never logged.
+
+Details: [observability](docs/observability.md).
+
+## API surface
+
+| Method | Path | Minimum role | Purpose |
+| --- | --- | --- | --- |
+| `POST` | `/v1/auth/bootstrap` | — (disabled in staging/production) | Create the first organization, workspace and admin |
+| `POST` | `/v1/auth/login` | — | Exchange credentials for an access token |
+| `GET` | `/v1/auth/me` | Authenticated | Current user |
+| `GET` | `/v1/workspaces` | Authenticated | Caller's workspaces and roles |
+| `POST` | `/v1/documents/upload` | `editor` | Upload and index a document |
+| `GET` | `/v1/documents` | `viewer` | List document metadata |
+| `GET` | `/v1/documents/{id}` | `viewer` | Document metadata |
+| `POST` | `/v1/documents/{id}/reindex` | `editor` | Rebuild a document's chunks |
+| `POST` | `/v1/documents/{id}/extract` | `editor` | Validated structured extraction |
+| `DELETE` | `/v1/documents/{id}` | `editor` | Remove a document and its chunks |
+| `GET` | `/v1/ingestions/{job_id}` | `viewer` | Ingestion job status |
+| `POST` | `/v1/query` | `viewer` | Grounded question answering |
+| `GET` | `/health/live`, `/health/ready` | — | Liveness and readiness |
+| `GET` | `/metrics` | Authenticated in production | Prometheus metrics |
+
+`POST /v1/aws-agent/query` is an opt-in endpoint for the AgentCore integration. It returns `404` unless `ENABLE_AWS_AGENTCORE=true`.
+
+## Response contract
+
+These are real responses from `RAGService.query` against the sample corpus, with deterministic providers. The deterministic model returns the top passage with a fixed prefix; with Anthropic or OpenAI configured, `answer` is generated text with the same citation format. Long strings and the chunk list are shortened here.
+
+**Answered:**
+
+```json
+{
+  "result": {
+    "request_id": "req-demo",
+    "answer": "Answer derived from tenant-scoped corpus only: # Paid Time Off (PTO) Policy ... New hires accrue 15 PTO days per year for the first 2 years. ... [source: pto_policy.md]",
+    "citations": ["pto_policy.md"],
+    "chunks": [
+      {
+        "chunk_id": "d1bcc525-11c4-430b-9825-15b1a4c1ed5f",
+        "document_id": "72a93dce-bfc2-436d-86bc-7a03d0fb8717",
+        "source_name": "pto_policy.md",
+        "content": "# Paid Time Off (PTO) Policy Effective: January 1, 2025. ## Accrual - New hires accrue 15 ...",
+        "fused_score": 1.0,
+        "vector_score": 0.358,
+        "lexical_score": 14.299,
+        "metadata": { "word_start": 0, "word_end": 132, "rerank_score": 1.0 }
+      }
+    ],
+    "usage": { "prompt_tokens": 10, "completion_tokens": 140, "total_tokens": 150, "estimated_cost_usd": 0.0 },
+    "latency": { "total_ms": 8.30, "retrieval_ms": 0.0, "llm_ms": 0.05, "db_ms": 0.0, "rerank_ms": 0.74 },
+    "cached": false,
+    "grounded": true,
+    "grounding_issue": null,
+    "sanitized_query": null,
+    "refusal": false
+  }
+}
+```
+
+**Refused (no supporting evidence; the model was not called):**
+
+```json
+{
+  "result": {
+    "request_id": "req-demo",
+    "answer": "I couldn't find information about this in the workspace documents, so I can't answer it without guessing.",
+    "citations": [],
+    "chunks": [],
+    "usage": { "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "estimated_cost_usd": 0.0 },
+    "latency": { "total_ms": 6.06, "retrieval_ms": 0.0, "llm_ms": 0.0, "db_ms": 0.0, "rerank_ms": 0.0 },
+    "cached": false,
+    "grounded": true,
+    "grounding_issue": null,
+    "sanitized_query": null,
+    "refusal": true
+  }
+}
+```
+
+Retrieval latency reads `0.0` here because these responses come from the in-memory store. Against PostgreSQL, `retrieval_ms` and `db_ms` are populated.
+
+## Developer agent
+
+A local, operator-run agent for repository tasks, built around a code-enforced policy rather than prompt instructions ([ADR 0008](docs/adr/0008-developer-agent-harness.md)).
+
+- **Workflow:** planner → coder → reviewer, with the reviewer able to send changes back, up to `APP_AGENT_TEAM_MAX_REVIEW_ROUNDS` (2) and `APP_AGENT_TEAM_MAX_TOTAL_STEPS` (40).
+- **Permissions:** the planner and reviewer are read-only. Writes require an explicit opt-in. A reviewer whose prompt is injected still can't write files.
+- **Path policy:** `.git`, `.ssh`, `.aws`, `.gnupg`, `.env*`, key and certificate files (`.pem`, `.key`, `.p12`, `.pfx`), `*.tfvars` and common credential and secret files are denied.
+- **Command policy:** only an allowlist of verification commands (pytest, ruff, mypy, and npm/pnpm/yarn test, lint, typecheck and build), each with a 60-second timeout.
+- **Context budget:** repository context is capped at 40,000 characters by default.
+- **Boundary:** this is an application-level policy, **not an OS-level sandbox**. Run it on repositories and machines you trust.
+
+```bash
+pip install -e '.[dev]'
+rag-agent dev-team --repo . --task "Trace how request authentication is enforced"
+```
+
+Details: [developer agent](docs/developer-agent.md).
+
+## Coding-agent guardrails for this repository
+
+The repository ships its own coding-agent setup, so an AI coding agent working on it follows the same rules a reviewer would:
 
 | Piece | What it does |
 | --- | --- |
 | [`CLAUDE.md`](CLAUDE.md) | Commands, architecture map and the seven security and tenancy rules every change must follow |
-| [Hooks](.claude/settings.json) | Before an edit: block writes to `.env` files, private keys and already-applied migrations. After an edit: run `ruff format` and `ruff check --fix` on the file and hand any remaining errors back to the agent |
+| [Hooks](.claude/settings.json) | Before an edit: block writes to `.env` files, private keys and already-applied migrations. After an edit: run `ruff format` and `ruff check --fix` and hand remaining errors back to the agent |
 | [`security-reviewer`](.claude/agents/security-reviewer.md) subagent | Read-only review of a diff against the rules: tenant scoping, audit events, rate limits, untrusted model output, fail-closed config |
-| [`eval-analyst`](.claude/agents/eval-analyst.md) subagent | Runs every eval gate on the branch and the default branch, and explains which metrics moved and which cases changed |
-| [`add-api-endpoint`](.claude/skills/add-api-endpoint/SKILL.md) skill | The checklist for a new endpoint: authorization, rate limit, audit event, error mapping and the five tests it needs |
+| [`eval-analyst`](.claude/agents/eval-analyst.md) subagent | Runs every eval gate on the branch and the default branch, and explains which metrics and cases moved |
+| [`add-api-endpoint`](.claude/skills/add-api-endpoint/SKILL.md) skill | Checklist for a new endpoint: authorization, rate limit, audit event, error mapping and tests |
 | [`add-eval-case`](.claude/skills/add-eval-case/SKILL.md) skill | How to add an eval question without contaminating the held-out sets |
 
-The setup is tested like the rest of the code ([`tests/test_claude_setup.py`](tests/test_claude_setup.py)): the hooks block and allow the right files and fail open on bad input, and every subagent is read-only.
+The setup is tested like the rest of the code ([`tests/test_claude_setup.py`](tests/test_claude_setup.py)).
 
-## Docs
+## Getting started
 
-[Architecture](docs/architecture.md) · [Developer agent](docs/developer-agent.md) · [Observability](docs/observability.md) · [Deployment](docs/deployment.md) · [Limitations](docs/limitations.md) · [Optional demos](docs/optional-demos.md)
+Requirements: Docker with Compose, or Python 3.11+ with PostgreSQL 16 and pgvector.
 
-## Contributing
+```bash
+cp .env.example .env
+docker compose up -d --build          # Postgres, Valkey, API, Prometheus, Grafana
+docker compose exec api alembic upgrade head
+```
 
-Issues, reproducible bug reports and focused pull requests are welcome. If this project is useful to you, consider starring it so you can find it again.
+All local ports bind to `127.0.0.1`. Everything runs offline with the deterministic providers. To use a hosted model, set `APP_LLM_PROVIDER` / `APP_LLM_MODEL` (and `APP_EMBEDDING_PROVIDER` for OpenAI embeddings) along with `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
+
+Development workflow:
+
+```bash
+make dev                # install with dev and tracing extras
+make lint typecheck     # Ruff and mypy
+make test-unit          # unit tests
+make test-integration   # requires PostgreSQL
+make eval-ci            # evaluation gates
+make smoke              # post-deploy smoke test
+```
+
+## Configuration
+
+All settings are environment variables prefixed with `APP_`, validated at startup. See [`.env.example`](.env.example) and `src/rag_agent/config.py`. The main groups are:
+
+- **Runtime:** `APP_ENV` (`dev`, `staging`, `production`, `test`). Staging and production turn on the fail-closed checks.
+- **Auth:** `APP_JWT_SECRET`, `APP_JWT_ISSUER`, `APP_JWT_AUDIENCE`, `APP_ENABLE_BOOTSTRAP_ADMIN`.
+- **Models:** `APP_LLM_PROVIDER`, `APP_LLM_MODEL`, `APP_EMBEDDING_PROVIDER`, `APP_EMBEDDING_MODEL`, plus the timeouts and token caps above.
+- **Retrieval:** `APP_TOP_K_DENSE`, `APP_TOP_K_SPARSE`, `APP_TOP_K_FINAL`, `APP_DENSE_RETRIEVAL_WEIGHT`, `APP_SPARSE_RETRIEVAL_WEIGHT`, `APP_MIN_FUSED_SCORE`, `APP_MIN_EVIDENCE_COVERAGE`.
+- **Reranking:** `APP_RERANKER` (`lexical`, `llm` or `none`), `APP_RERANK_CANDIDATES`, `APP_RERANK_FUSED_WEIGHT`, `APP_RERANK_TITLE_WEIGHT`.
+- **Evaluation:** `APP_JUDGE_PROVIDER`, `APP_JUDGE_MODEL` for the LLM judge.
+- **Ingestion:** `APP_CHUNK_SIZE_WORDS`, `APP_CHUNK_OVERLAP_WORDS`, `APP_UPLOAD_MAX_BYTES`.
+- **Shared state:** `APP_REDIS_URL`, `APP_TRUSTED_PROXY_COUNT`, rate-limit and cache TTL settings.
+- **Tracing:** `APP_TRACING_BACKEND`, `LANGFUSE_*`, `LANGSMITH_API_KEY`.
+
+## Architecture decision records
+
+| ADR | Decision |
+| --- | --- |
+| [0001](docs/adr/0001-hybrid-retrieval.md) | Hybrid retrieval instead of dense-only, so exact terms and acronyms are found |
+| [0002](docs/adr/0002-pgvector.md) | pgvector as the vector store: embeddings, metadata and tenant filters in one transactional database |
+| [0003](docs/adr/0003-fastapi.md) | FastAPI for typed endpoints, auth dependencies and OpenAPI |
+| [0005](docs/adr/0005-chunking.md) | Fixed word-window chunking until evaluation shows a clear win for something else |
+| [0006](docs/adr/0006-reranking.md) | Rank fusion without a reranker (superseded by 0010) |
+| [0007](docs/adr/0007-retries.md) | Retry only transient provider failures |
+| [0008](docs/adr/0008-developer-agent-harness.md) | Policy-controlled developer-agent harness |
+| [0009](docs/adr/0009-shared-state-and-audit.md) | Optional shared rate limits and cache, and an audit event stream |
+| [0010](docs/adr/0010-lexical-reranking-default.md) | Lexical reranking on by default, LLM reranking as an option, with before/after evidence |
+
+## Limitations
+
+- **Evidence gate is lexical.** Questions close to the corpus's topics but not covered by it (a sabbatical policy, military leave, the CEO's name) can still be answered from the nearest document. 2 of 5 and 3 of 9 unsupported questions get through, and on the held-out set only 1 of 4 questions the documents don't cover is answered with "not covered".
+- **Similar policies can outrank the right one.** 5 of 35 held-out answerable questions cite the wrong document.
+- **Citations are checked at the source level, not per claim.** A valid citation shows the answer drew on that document, not that every sentence is supported by it.
+- **Guardrails are pattern-based.** They catch direct injection and exfiltration attempts, not novel phrasings or instructions hidden inside documents.
+- **No database-level tenant isolation.** Isolation relies on application-layer workspace filters. PostgreSQL Row-Level Security is not enabled.
+- **Identity:** email and password with HS256 tokens. No SSO (OIDC/SAML), no token revocation, and no asymmetric signing yet.
+- **Audit events go to logs,** not a tamper-evident store.
+- **Ingestion is synchronous** within the upload request, and provider calls are synchronous. High-throughput deployments need async workers.
+- **No per-workspace token or cost budgets.** Rate limits count requests, not tokens.
+- **Published metrics come from deterministic providers.** The real-model evaluation with an LLM judge exists but has no published run yet. The judge is a model grading a model; unparseable verdicts count as failures, but verdicts should be spot-checked.
+- **The offline eval store uses BM25 without stemming,** while PostgreSQL full-text search stems, so offline keyword ranking is somewhat weaker than production's.
+- **Extraction has one schema** (`policy_facts`). The rule-based extractor finds numbers with explicit units and may miss limits phrased differently; a configured model covers those under the same checks.
+- **The developer agent's policy is not an OS sandbox.**
+
+## Roadmap
+
+- PostgreSQL Row-Level Security on tenant tables as a second line of defence, plus an integration test showing retrieval never returns another workspace's chunks.
+- Semantic or model-based evidence checks (local embeddings, a cross-encoder reranker, claim-level entailment checks) to close the near-topic refusal and wrong-source gaps, measured against the held-out sets.
+- Publish a real-model evaluation run (judge-graded answer quality, end-to-end latency, cost per 1,000 queries) on the Performance page next to the deterministic results.
+- Queue-backed ingestion workers, with object storage for originals.
+- Per-workspace token budgets.
+- OIDC/SAML sign-in, asymmetric JWT signing and token revocation.
+- Tamper-evident audit sink.
+- Branch protection, so the CI evaluation gates block merges.
+
+## Documentation
+
+[Architecture](docs/architecture.md) · [Developer agent](docs/developer-agent.md) · [Observability](docs/observability.md) · [Deployment](docs/deployment.md) · [Vercel deployment](docs/vercel-deployment.md) · [Limitations and scaling plan](docs/limitations.md) · [Optional components](docs/optional-demos.md) · [Security](SECURITY.md)
 
 ## License
 
-[MIT](LICENSE) — reuse and adapt the code under the terms of the license.
+[MIT](LICENSE)
