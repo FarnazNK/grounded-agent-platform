@@ -44,3 +44,23 @@
 @media(max-width:850px){.flow,.flow.small{grid-template-columns:1fr}.cand-row{grid-template-columns:minmax(0,2fr) .7fr .7fr}.cand-row>span:nth-child(4){display:none}.step-ms{margin-left:0}}
 /* Keep the sticky composer above the pipeline-trace step markers (z-index:1). */
 .compose{z-index:2}
+
+/* performance page */
+.perf-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+.perf-card{background:white;border:1px solid #e0e7f0;border-radius:12px;padding:18px 18px 16px;display:flex;flex-direction:column;gap:6px}
+.perf-card strong{font-size:28px;letter-spacing:-1px;color:#17233a}
+.perf-label{font-size:11px;font-weight:800;letter-spacing:1px;color:#6283a9;text-transform:uppercase}
+.perf-card small{font-size:12px;color:#7a889c;line-height:1.4}
+.perf-scope{margin:0 0 30px}
+.perf-table{background:white;border:1px solid #e0e7f0;border-radius:12px;overflow:hidden;margin-bottom:12px}
+.perf-row{display:grid;grid-template-columns:minmax(220px,2.2fr) repeat(6,minmax(0,1fr));gap:12px;align-items:center;padding:14px 20px;border-top:1px solid #edf1f6;font-size:13px;color:#3e4f68}
+.perf-row span{min-width:0;overflow-wrap:anywhere}
+.perf-row small{display:block;font-size:11px;color:#8392a6;margin-top:3px;line-height:1.4}
+.perf-head{background:#f4f7fb;border-top:0;font-weight:750;letter-spacing:1px;font-size:10px;color:#8492a6}
+.perf-set strong{color:#22334d}
+.gates-table .perf-row{grid-template-columns:minmax(220px,2fr) 1fr 1fr 1fr}
+.misses-table .perf-row{grid-template-columns:minmax(240px,2.4fr) 1.6fr .8fr}
+.perf-footnote{font-size:13px;color:#6b7b91;line-height:1.6;margin:8px 0 26px}
+.gate small{color:#8392a6;margin-left:4px}
+.answer-meta .linklike{font-size:11px}
+@media(max-width:850px){.perf-cards{grid-template-columns:1fr 1fr}.perf-row{grid-template-columns:1.6fr 1fr 1fr}.perf-row span:nth-child(n+4){display:none}.gates-table .perf-row,.misses-table .perf-row{grid-template-columns:1.6fr 1fr}.gates-table .perf-row span:nth-child(n+3),.misses-table .perf-row span:nth-child(n+3){display:none}}
