@@ -153,8 +153,8 @@ In deterministic mode, a rule-based extractor produces the JSON and goes through
 - **Model:** organizations contain workspaces, and users get access to a workspace through a membership with a role.
 - **Roles:** `viewer` can query and read document metadata. `editor` can also upload, re-index and delete documents. `admin` includes every `editor` permission.
 - **Enforcement:** every service method resolves the caller's membership and minimum role before touching tenant data. Document, chunk and retrieval SQL all carry `WHERE workspace_id = :workspace_id`.
-- **Isolation level:** isolation is enforced in the application layer. PostgreSQL Row-Level Security is **not** enabled, so a query written without the workspace filter would not be stopped by the database. See [Roadmap](#roadmap).
-- **Tests:** cross-tenant document access returns `403` (`tests/test_api.py`), and every denied attempt produces an audit event (`tests/test_security_hardening.py`).
+- **Database enforcement:** PostgreSQL Row-Level Security is enabled and forced on `documents`, `document_chunks` and `ingestion_jobs` ([migration 0002](alembic/versions/0002_row_level_security.py), [ADR 0011](docs/adr/0011-row-level-security.md)). The store sets the caller's workspace per transaction (`set_config('app.workspace_id', ..., true)`), so a query that forgets its `WHERE workspace_id` returns nothing instead of another tenant's rows, and a write into another workspace is rejected. Without a workspace set, nothing is visible. The API refuses to start in production if its database role is a superuser or has `BYPASSRLS`, because such roles ignore the policies.
+- **Tests:** cross-tenant document access returns `403` (`tests/test_api.py`), and every denied attempt produces an audit event (`tests/test_security_hardening.py`). [`tests/test_row_level_security.py`](tests/test_row_level_security.py) runs the real store against PostgreSQL as an ordinary role and checks that unfiltered SQL, search, reads, updates and inserts never cross workspaces; 13 of its 17 tests fail if the migration is rolled back.
 - **Data minimisation:** document listings return metadata only, never raw document text.
 
 ## Security controls
@@ -256,6 +256,7 @@ make model-eval-offline   # reranker comparison with deterministic answers
 - **Metrics:** `GET /metrics` in Prometheus format, which requires a valid token in production. Covers latency per stage (retrieval, LLM, database), retrieval cache hits and misses, prompt and completion tokens, and groundedness. Grafana dashboards are under `monitoring/`.
 - **Tracing:** optional Langfuse (`APP_TRACING_BACKEND=langfuse`) with spans for the query chain and retrieval, plus `grounded` and `evidence_coverage` scores. A self-hosted stack is in `monitoring/langfuse/`. LangSmith is also supported.
 - **Audit events:** structured events for logins, admin bootstrap, document changes, every query (actor, workspace, disclosed source documents, refusal, grounded, cached) and every rejected request. Query text and email addresses are fingerprinted, never logged.
+- **Tamper evidence:** each process hash-chains its audit events (`chain_id`, `seq`, `prev_hash`, `hash`). `python scripts/verify_audit_log.py app.log` reports any event that was edited, removed, inserted or reordered. Set `APP_AUDIT_HMAC_KEY` to make the chain an HMAC, so it cannot be recomputed without the key. Ship the events to append-only storage to also detect a deleted tail.
 
 Details: [observability](docs/observability.md).
 
@@ -377,8 +378,11 @@ Requirements: Docker with Compose, or Python 3.11+ with PostgreSQL 16 and pgvect
 ```bash
 cp .env.example .env
 docker compose up -d --build          # Postgres, Valkey, API, Prometheus, Grafana
-docker compose exec api alembic upgrade head
+# Migrate as the schema owner; the API itself runs as rag_app, which cannot bypass RLS.
+docker compose exec -e APP_DATABASE_URL=postgresql+psycopg://rag_agent@postgres:5432/rag_agent api alembic upgrade head
 ```
+
+The `rag_app` role is created by `docker/postgres/initdb/` when the Postgres volume is first created. With an older volume, run `docker compose down -v` once.
 
 All local ports bind to `127.0.0.1`. Everything runs offline with the deterministic providers. To use a hosted model, set `APP_LLM_PROVIDER` / `APP_LLM_MODEL` (and `APP_EMBEDDING_PROVIDER` for OpenAI embeddings) along with `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
 
@@ -420,6 +424,7 @@ All settings are environment variables prefixed with `APP_`, validated at startu
 | [0008](docs/adr/0008-developer-agent-harness.md) | Policy-controlled developer-agent harness |
 | [0009](docs/adr/0009-shared-state-and-audit.md) | Optional shared rate limits and cache, and an audit event stream |
 | [0010](docs/adr/0010-lexical-reranking-default.md) | Lexical reranking on by default, LLM reranking as an option, with before/after evidence |
+| [0011](docs/adr/0011-row-level-security.md) | PostgreSQL Row-Level Security as a second line of tenant isolation |
 
 ## Limitations
 
@@ -427,9 +432,9 @@ All settings are environment variables prefixed with `APP_`, validated at startu
 - **Similar policies can outrank the right one.** 5 of 35 held-out answerable questions cite the wrong document.
 - **Citations are checked at the source level, not per claim.** A valid citation shows the answer drew on that document, not that every sentence is supported by it.
 - **Guardrails are pattern-based.** They catch direct injection and exfiltration attempts, not novel phrasings or instructions hidden inside documents.
-- **No database-level tenant isolation.** Isolation relies on application-layer workspace filters. PostgreSQL Row-Level Security is not enabled.
+- **Row-Level Security covers tenant content tables only.** `documents`, `document_chunks` and `ingestion_jobs` are protected; `users`, `organizations`, `workspaces` and `memberships` rely on application checks. RLS does not apply if the API connects as a superuser or a `BYPASSRLS` role (production refuses to start in that case).
 - **Identity:** email and password with HS256 tokens. No SSO (OIDC/SAML), no token revocation, and no asymmetric signing yet.
-- **Audit events go to logs,** not a tamper-evident store.
+- **Audit tamper evidence is per process and lives in logs.** The hash chain detects edits, deletions and reordering, but a deleted tail is only detectable once events are shipped to append-only storage.
 - **Ingestion is synchronous** within the upload request, and provider calls are synchronous. High-throughput deployments need async workers.
 - **No per-workspace token or cost budgets.** Rate limits count requests, not tokens.
 - **Published metrics come from deterministic providers.** The real-model evaluation with an LLM judge exists but has no published run yet. The judge is a model grading a model; unparseable verdicts count as failures, but verdicts should be spot-checked.
@@ -439,13 +444,12 @@ All settings are environment variables prefixed with `APP_`, validated at startu
 
 ## Roadmap
 
-- PostgreSQL Row-Level Security on tenant tables as a second line of defence, plus an integration test showing retrieval never returns another workspace's chunks.
 - Semantic or model-based evidence checks (local embeddings, a cross-encoder reranker, claim-level entailment checks) to close the near-topic refusal and wrong-source gaps, measured against the held-out sets.
 - Publish a real-model evaluation run (judge-graded answer quality, end-to-end latency, cost per 1,000 queries) on the Performance page next to the deterministic results.
 - Queue-backed ingestion workers, with object storage for originals.
 - Per-workspace token budgets.
 - OIDC/SAML sign-in, asymmetric JWT signing and token revocation.
-- Tamper-evident audit sink.
+- Append-only audit sink (for example S3 Object Lock) with periodic chain anchoring.
 - Branch protection, so the CI evaluation gates block merges.
 
 ## Documentation
