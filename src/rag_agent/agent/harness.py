@@ -15,6 +15,7 @@ from rag_agent.agent.planner import AgentPlanner
 from rag_agent.agent.policy import ToolPolicy
 from rag_agent.agent.skills import AgentSkill, SkillRegistry
 from rag_agent.agent.tools import RepositoryToolbox
+from rag_agent.audit import fingerprint
 from rag_agent.observability import get_logger, request_context
 from rag_agent.tracing import get_tracer
 
@@ -141,7 +142,8 @@ class DeveloperAgentHarness:
             "agent_run_started",
             run_id=run_id,
             role=role,
-            task=task,
+            task_fingerprint=fingerprint(task),
+            task_chars=len(task),
             skill=skill.name if skill else None,
             context_files=[item.path for item in context],
             allowed_tools=[tool.value for tool in allowed_tools],

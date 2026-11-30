@@ -209,3 +209,17 @@ def test_team_run_emits_nested_agent_and_tool_spans(tmp_path, monkeypatch):
         "agent.reviewer",
     ]
     assert tracer.scores == [("review_approved", 1.0)]
+
+
+def test_team_and_agent_logs_never_contain_raw_task_text(tmp_path, caplog):
+    repo = make_repo(tmp_path)
+    secret_task = "review service; db password is hunter2-SECRET-value"
+
+    with caplog.at_level("DEBUG"):
+        DeveloperAgentTeam(repo, planner=DeterministicPlanner()).run(secret_task)
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "agent_team_started" in logged
+    assert "agent_run_started" in logged
+    assert "hunter2" not in logged
+    assert '"task_fingerprint"' in logged

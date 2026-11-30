@@ -16,6 +16,7 @@ Design rules:
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import lru_cache
@@ -31,9 +32,39 @@ ObservationKind = Literal["span", "agent", "tool", "chain", "retriever", "guardr
 MAX_PAYLOAD_CHARS = 4_000
 
 
+_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{30,}\b"),
+    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}\b"),
+    re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\bwhsec_[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{16,}"),
+    re.compile(r"(?i)\b[a-z]+://[^\s:/@]+:[^\s@]+@"),
+    re.compile(
+        r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\b"
+        r"(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
+    ),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Replace credential-shaped substrings before text leaves the process."""
+    for pattern in _SECRET_PATTERNS:
+        if pattern.groups >= 3:
+            text = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}[REDACTED_SECRET]", text)
+        else:
+            text = pattern.sub("[REDACTED_SECRET]", text)
+    return text
+
+
 def clip(value: Any, limit: int = MAX_PAYLOAD_CHARS) -> Any:
-    """Bound the size of anything exported to the tracing backend."""
+    """Bound the size of anything exported to the tracing backend and strip credentials."""
     if isinstance(value, str):
+        value = redact_secrets(value)
         return value if len(value) <= limit else value[:limit] + f"... [{len(value)} chars]"
     if isinstance(value, dict):
         return {str(key): clip(item, limit) for key, item in value.items()}
