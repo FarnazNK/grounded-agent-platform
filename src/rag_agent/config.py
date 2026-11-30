@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     jwt_issuer: str = "grounded-agent-platform"
     jwt_audience: str = "rag-agent-api"
     enable_bootstrap_admin: bool = True
+    # Optional key for the audit hash chain. With it, each audit event carries an HMAC, so
+    # someone who can edit the log but does not hold the key cannot forge a consistent chain.
+    audit_hmac_key: str | None = Field(default=None, repr=False)
 
     llm_provider: Literal["anthropic", "openai", "deterministic"] = "deterministic"
     llm_model: str = "deterministic-rag"
@@ -133,6 +136,10 @@ class Settings(BaseSettings):
                 )
             if self.enable_bootstrap_admin:
                 raise ValueError("bootstrap admin must be disabled in staging/production")
+        if self.audit_hmac_key is not None and (
+            len(self.audit_hmac_key) < 32 or len(set(self.audit_hmac_key)) < 10
+        ):
+            raise ValueError("APP_AUDIT_HMAC_KEY must be a random value of at least 32 characters")
         if self.reranker == "llm" and self.llm_provider == "deterministic":
             raise ValueError("APP_RERANKER=llm needs a remote APP_LLM_PROVIDER")
         if self.llm_provider != "deterministic" and self.llm_model == "deterministic-rag":
