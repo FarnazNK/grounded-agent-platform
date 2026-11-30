@@ -107,6 +107,27 @@ def _apply_security_headers(request: Request, response: Response, production: bo
         headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 
 
+def _check_row_level_security(store, settings) -> None:
+    """Fail closed in production if the database role would silently ignore RLS policies."""
+    from rag_agent.errors import DatabaseUnavailableError
+    from rag_agent.observability import get_logger
+
+    log = get_logger(__name__)
+    try:
+        bypassed = store.rls_bypassed()
+    except DatabaseUnavailableError:
+        log.warning("rls.check_skipped", reason="database_unavailable")
+        return
+    if not bypassed:
+        return
+    if settings.app_env == "production":
+        raise RuntimeError(
+            "The database role is a superuser or has BYPASSRLS, so Row-Level Security would "
+            "not isolate tenants. Connect as an ordinary application role."
+        )
+    log.warning("rls.bypassed_by_database_role", app_env=settings.app_env)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     if not hasattr(app.state, "service"):
@@ -116,6 +137,7 @@ async def _lifespan(app: FastAPI):
         app.state.settings = get_settings()
         app.state.langsmith_enabled = maybe_enable_langsmith()
         app.state.store = PostgresRAGStore(get_session_factory())
+        _check_row_level_security(app.state.store, app.state.settings)
         app.state.service = RAGService(
             app.state.store,
             settings=app.state.settings,

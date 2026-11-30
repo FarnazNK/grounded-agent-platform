@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, event, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -35,13 +35,71 @@ from rag_agent.store import STEM_MAX_EXTRA
 # Arbitrary constant identifying the bootstrap critical section.
 _BOOTSTRAP_LOCK_KEY = 7_041_202_611
 
+_RLS_CONTEXT_SQL = text(
+    "SELECT set_config('app.workspace_id', :workspace_id, true),"
+    " set_config('app.rls_scope', :scope, true)"
+)
+
+
+def _apply_rls_context(session: Session, _transaction, connection) -> None:
+    """Copy the session's tenant scope into transaction-local settings read by RLS policies.
+
+    ``set_config(..., true)`` lasts until the transaction ends, so the scope is re-applied at
+    the start of every transaction (including the one SQLAlchemy opens after a commit) and can
+    never leak to the next user of a pooled connection.
+    """
+    connection.execute(
+        _RLS_CONTEXT_SQL,
+        {
+            "workspace_id": session.info.get("workspace_id") or "",
+            "scope": session.info.get("rls_scope") or "",
+        },
+    )
+
 
 class PostgresRAGStore:
+    """PostgreSQL store. Tenant tables are protected twice: every query filters by
+    ``workspace_id`` and Row-Level Security (migration 0002) rejects rows from any other
+    workspace, so a missing filter fails closed instead of leaking data."""
+
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
     def _session(self) -> Session:
+        """Session for tables without tenant data (users, organizations, workspaces)."""
         return self._session_factory()
+
+    def _tenant_session(self, workspace_id: str) -> Session:
+        """Session whose transactions can only see and write rows of ``workspace_id``."""
+        if not workspace_id:
+            raise ValueError("workspace_id is required for tenant data access")
+        session = self._session_factory()
+        session.info["workspace_id"] = str(workspace_id)
+        event.listen(session, "after_begin", _apply_rls_context)
+        return session
+
+    def _system_read_session(self) -> Session:
+        """Read-only cross-tenant scope, allowed by the ``system_read`` policy for SELECT only."""
+        session = self._session_factory()
+        session.info["rls_scope"] = "system"
+        event.listen(session, "after_begin", _apply_rls_context)
+        return session
+
+    def rls_bypassed(self) -> bool:
+        """True when the connected role ignores RLS (superuser or BYPASSRLS)."""
+
+        def inner() -> bool:
+            with self._session() as session:
+                return bool(
+                    session.scalar(
+                        text(
+                            "SELECT rolsuper OR rolbypassrls FROM pg_roles"
+                            " WHERE rolname = current_user"
+                        )
+                    )
+                )
+
+        return self._run(inner)
 
     def _run(self, fn):
         try:
@@ -235,7 +293,7 @@ class PostgresRAGStore:
 
     def create_document(self, record: DocumentRecord) -> DocumentRecord:
         def inner():
-            with self._session() as session:
+            with self._tenant_session(record.workspace_id) as session:
                 document = Document(
                     id=record.id,
                     workspace_id=record.workspace_id,
@@ -257,27 +315,30 @@ class PostgresRAGStore:
 
         return self._run(inner)
 
-    def update_document(self, document_id: str, **updates) -> DocumentRecord:
+    def update_document(self, document_id: str, *, workspace_id: str, **updates) -> DocumentRecord:
         def inner():
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 if "status" in updates and hasattr(updates["status"], "value"):
                     updates["status"] = updates["status"].value
                 if "metadata" in updates:
                     updates["document_metadata"] = updates.pop("metadata")
                 updates["updated_at"] = datetime.now(UTC)
                 session.execute(
-                    update(Document).where(Document.id == document_id).values(**updates)
+                    update(Document)
+                    .where(Document.id == document_id, Document.workspace_id == workspace_id)
+                    .values(**updates)
                 )
                 session.commit()
                 document = session.get(Document, document_id)
-                assert document is not None
+                if document is None:
+                    raise KeyError(document_id)
                 return self._document_record(document)
 
         return self._run(inner)
 
     def get_document(self, document_id: str, workspace_id: str) -> DocumentRecord | None:
         def inner():
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 document = session.scalar(
                     select(Document).where(
                         Document.id == document_id, Document.workspace_id == workspace_id
@@ -289,7 +350,7 @@ class PostgresRAGStore:
 
     def list_documents(self, workspace_id: str) -> list[DocumentRecord]:
         def inner():
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 docs = session.scalars(
                     select(Document).where(Document.workspace_id == workspace_id)
                 ).all()
@@ -299,7 +360,7 @@ class PostgresRAGStore:
 
     def find_active_document_by_sha(self, workspace_id: str, sha256: str) -> DocumentRecord | None:
         def inner():
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 document = session.scalar(
                     select(Document).where(
                         Document.workspace_id == workspace_id,
@@ -315,9 +376,12 @@ class PostgresRAGStore:
         self, document_id: str, workspace_id: str, chunks: list[ChunkRecord], embedding_model: str
     ) -> None:
         def inner():
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 session.execute(
-                    delete(DocumentChunk).where(DocumentChunk.document_id == document_id)
+                    delete(DocumentChunk).where(
+                        DocumentChunk.document_id == document_id,
+                        DocumentChunk.workspace_id == workspace_id,
+                    )
                 )
                 for chunk in chunks:
                     session.add(
@@ -337,12 +401,17 @@ class PostgresRAGStore:
 
         self._run(inner)
 
-    def delete_document_chunks(self, document_id: str) -> None:
-        self._run(lambda: self._delete_chunks(document_id))
+    def delete_document_chunks(self, document_id: str, *, workspace_id: str) -> None:
+        self._run(lambda: self._delete_chunks(document_id, workspace_id))
 
-    def _delete_chunks(self, document_id: str) -> None:
-        with self._session() as session:
-            session.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
+    def _delete_chunks(self, document_id: str, workspace_id: str) -> None:
+        with self._tenant_session(workspace_id) as session:
+            session.execute(
+                delete(DocumentChunk).where(
+                    DocumentChunk.document_id == document_id,
+                    DocumentChunk.workspace_id == workspace_id,
+                )
+            )
             session.commit()
 
     def dense_search(
@@ -363,7 +432,7 @@ class PostgresRAGStore:
 
         def inner():
             start = time.perf_counter()
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 rows = (
                     session.execute(
                         sql,
@@ -410,7 +479,7 @@ class PostgresRAGStore:
 
         def inner():
             start = time.perf_counter()
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 rows = (
                     session.execute(
                         sql, {"workspace_id": workspace_id, "query": query, "limit": limit}
@@ -436,7 +505,7 @@ class PostgresRAGStore:
 
     def create_ingestion_job(self, record: IngestionJobRecord) -> IngestionJobRecord:
         def inner():
-            with self._session() as session:
+            with self._tenant_session(record.workspace_id) as session:
                 job = IngestionJob(
                     id=record.id,
                     workspace_id=record.workspace_id,
@@ -456,26 +525,35 @@ class PostgresRAGStore:
 
         return self._run(inner)
 
-    def update_ingestion_job(self, job_id: str, **updates) -> IngestionJobRecord:
+    def update_ingestion_job(
+        self, job_id: str, *, workspace_id: str, **updates
+    ) -> IngestionJobRecord:
         def inner():
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 if "status" in updates and hasattr(updates["status"], "value"):
                     updates["status"] = updates["status"].value
                 updates["updated_at"] = datetime.now(UTC)
                 session.execute(
-                    update(IngestionJob).where(IngestionJob.id == job_id).values(**updates)
+                    update(IngestionJob)
+                    .where(IngestionJob.id == job_id, IngestionJob.workspace_id == workspace_id)
+                    .values(**updates)
                 )
                 session.commit()
                 job = session.get(IngestionJob, job_id)
-                assert job is not None
+                if job is None:
+                    raise KeyError(job_id)
                 return self._job_record(job)
 
         return self._run(inner)
 
-    def get_ingestion_job(self, job_id: str) -> IngestionJobRecord | None:
+    def get_ingestion_job(self, job_id: str, *, workspace_id: str) -> IngestionJobRecord | None:
         def inner():
-            with self._session() as session:
-                job = session.get(IngestionJob, job_id)
+            with self._tenant_session(workspace_id) as session:
+                job = session.scalar(
+                    select(IngestionJob).where(
+                        IngestionJob.id == job_id, IngestionJob.workspace_id == workspace_id
+                    )
+                )
                 return self._job_record(job) if job else None
 
         return self._run(inner)
@@ -527,7 +605,7 @@ class PostgresRAGStore:
         def inner():
             if not stems:
                 return {}, 0
-            with self._session() as session:
+            with self._tenant_session(workspace_id) as session:
                 rows = session.execute(
                     sql,
                     {"workspace_id": workspace_id, "stems": list(stems), "extra": STEM_MAX_EXTRA},
@@ -539,7 +617,7 @@ class PostgresRAGStore:
 
     def corpus_counts(self) -> tuple[int, int]:
         def inner():
-            with self._session() as session:
+            with self._system_read_session() as session:
                 docs = int(
                     session.scalar(
                         select(func.count()).select_from(Document).where(Document.status == "ready")

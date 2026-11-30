@@ -52,7 +52,9 @@ class RAGStore(Protocol):
     def list_user_workspaces(self, user_id: str) -> list[WorkspaceMembership]: ...
     def get_workspace(self, workspace_id: str) -> WorkspaceRecord | None: ...
     def create_document(self, record: DocumentRecord) -> DocumentRecord: ...
-    def update_document(self, document_id: str, **updates) -> DocumentRecord: ...
+    def update_document(
+        self, document_id: str, *, workspace_id: str, **updates
+    ) -> DocumentRecord: ...
     def get_document(self, document_id: str, workspace_id: str) -> DocumentRecord | None: ...
     def list_documents(self, workspace_id: str) -> list[DocumentRecord]: ...
     def find_active_document_by_sha(
@@ -61,7 +63,7 @@ class RAGStore(Protocol):
     def replace_document_chunks(
         self, document_id: str, workspace_id: str, chunks: list[ChunkRecord], embedding_model: str
     ) -> None: ...
-    def delete_document_chunks(self, document_id: str) -> None: ...
+    def delete_document_chunks(self, document_id: str, *, workspace_id: str) -> None: ...
     def dense_search(
         self, workspace_id: str, query_embedding: list[float], limit: int
     ) -> tuple[list[RetrievedChunk], float]: ...
@@ -69,8 +71,10 @@ class RAGStore(Protocol):
         self, workspace_id: str, query: str, limit: int
     ) -> tuple[list[RetrievedChunk], float]: ...
     def create_ingestion_job(self, record: IngestionJobRecord) -> IngestionJobRecord: ...
-    def update_ingestion_job(self, job_id: str, **updates) -> IngestionJobRecord: ...
-    def get_ingestion_job(self, job_id: str) -> IngestionJobRecord | None: ...
+    def update_ingestion_job(
+        self, job_id: str, *, workspace_id: str, **updates
+    ) -> IngestionJobRecord: ...
+    def get_ingestion_job(self, job_id: str, *, workspace_id: str) -> IngestionJobRecord | None: ...
     def bump_workspace_index_version(self, workspace_id: str) -> WorkspaceRecord: ...
     def corpus_counts(self) -> tuple[int, int]: ...
     def term_document_frequencies(
@@ -185,8 +189,11 @@ class InMemoryRAGStore:
         self.documents[record.id] = deepcopy(record)
         return deepcopy(record)
 
-    def update_document(self, document_id: str, **updates) -> DocumentRecord:
-        record = self.documents[document_id].model_copy(deep=True)
+    def update_document(self, document_id: str, *, workspace_id: str, **updates) -> DocumentRecord:
+        current = self.documents.get(document_id)
+        if current is None or current.workspace_id != workspace_id:
+            raise KeyError(document_id)
+        record = current.model_copy(deep=True)
         data = record.model_dump()
         data.update(updates)
         data["updated_at"] = datetime.now(UTC)
@@ -218,13 +225,15 @@ class InMemoryRAGStore:
     def replace_document_chunks(
         self, document_id: str, workspace_id: str, chunks: list[ChunkRecord], embedding_model: str
     ) -> None:
-        self.delete_document_chunks(document_id)
+        self.delete_document_chunks(document_id, workspace_id=workspace_id)
         for chunk in chunks:
             self.chunks[chunk.id] = deepcopy(chunk)
 
-    def delete_document_chunks(self, document_id: str) -> None:
+    def delete_document_chunks(self, document_id: str, *, workspace_id: str) -> None:
         for chunk_id in [
-            key for key, value in self.chunks.items() if value.document_id == document_id
+            key
+            for key, value in self.chunks.items()
+            if value.document_id == document_id and value.workspace_id == workspace_id
         ]:
             self.chunks.pop(chunk_id, None)
 
@@ -331,8 +340,13 @@ class InMemoryRAGStore:
         self.ingestion_jobs[record.id] = deepcopy(record)
         return deepcopy(record)
 
-    def update_ingestion_job(self, job_id: str, **updates) -> IngestionJobRecord:
-        record = self.ingestion_jobs[job_id].model_copy(deep=True)
+    def update_ingestion_job(
+        self, job_id: str, *, workspace_id: str, **updates
+    ) -> IngestionJobRecord:
+        current = self.ingestion_jobs.get(job_id)
+        if current is None or current.workspace_id != workspace_id:
+            raise KeyError(job_id)
+        record = current.model_copy(deep=True)
         data = record.model_dump()
         data.update(updates)
         data["updated_at"] = datetime.now(UTC)
@@ -340,9 +354,11 @@ class InMemoryRAGStore:
         self.ingestion_jobs[job_id] = updated
         return deepcopy(updated)
 
-    def get_ingestion_job(self, job_id: str) -> IngestionJobRecord | None:
+    def get_ingestion_job(self, job_id: str, *, workspace_id: str) -> IngestionJobRecord | None:
         record = self.ingestion_jobs.get(job_id)
-        return deepcopy(record) if record else None
+        if record and record.workspace_id == workspace_id:
+            return deepcopy(record)
+        return None
 
     def bump_workspace_index_version(self, workspace_id: str) -> WorkspaceRecord:
         workspace = self.workspaces[workspace_id]
