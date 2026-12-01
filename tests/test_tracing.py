@@ -113,3 +113,38 @@ def test_tracing_backend_failure_never_breaks_the_caller():
         value = 42
 
     assert value == 42
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "AKIAABCDEFGHIJKLMNOP",
+        "ghp_" + "a" * 36,
+        "sk-ant-" + "b" * 40,
+        "sk_live_" + "c" * 24,
+        "whsec_" + "d" * 24,
+        "Bearer " + "e" * 32,
+        "postgresql://app:s3cretpass@db.internal:5432/app",
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----",
+    ],
+)
+def test_clip_redacts_credentials_before_export(secret):
+    clipped = clip({"task": f"fix the bug, use {secret} to connect"})
+
+    assert "[REDACTED_SECRET]" in clipped["task"]
+    assert "s3cretpass" not in clipped["task"]
+    assert secret not in clipped["task"]
+
+
+def test_clip_redacts_key_value_secrets_but_keeps_the_key_name():
+    clipped = clip("set password=hunter2 and api_key: 'abc123'")
+
+    assert "hunter2" not in clipped
+    assert "abc123" not in clipped
+    assert "password=[REDACTED_SECRET]" in clipped
+
+
+def test_clip_leaves_ordinary_text_alone():
+    text = "Refactor the retrieval module and add a test for empty queries."
+
+    assert clip(text) == text

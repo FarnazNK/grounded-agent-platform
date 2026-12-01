@@ -15,6 +15,8 @@ services:
       retries: 10
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      # Creates the non-superuser rag_app role the API uses, so Row-Level Security applies.
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
 
   # Shared rate limits and cache. Valkey is the BSD-licensed, Redis-compatible fork.
   valkey:
@@ -37,7 +39,9 @@ services:
         condition: service_healthy
     environment:
       APP_ENV: dev
-      APP_DATABASE_URL: postgresql+psycopg://rag_agent@postgres:5432/rag_agent
+      # rag_app cannot bypass Row-Level Security. Run migrations as the owner instead:
+      #   docker compose exec -e APP_DATABASE_URL=postgresql+psycopg://rag_agent@postgres:5432/rag_agent api alembic upgrade head
+      APP_DATABASE_URL: postgresql+psycopg://rag_app@postgres:5432/rag_agent
       APP_JWT_SECRET: local-development-secret-local-development-secret
       APP_ENABLE_BOOTSTRAP_ADMIN: 'true'
       APP_LLM_PROVIDER: deterministic

@@ -1,0 +1,30 @@
+name: terraform
+
+on:
+  pull_request:
+    paths: ['infra/terraform/**', '.github/workflows/terraform.yml']
+  push:
+    paths: ['infra/terraform/**', '.github/workflows/terraform.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.7
+      - name: Format
+        run: tofu fmt -check -recursive
+      - name: Init (no backend)
+        run: tofu init -backend=false -input=false
+      - name: Validate
+        run: tofu validate
+      - name: Plan tests with mocked AWS providers
+        run: tofu test

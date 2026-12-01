@@ -31,6 +31,7 @@ from rag_agent.agent.models import (
 from rag_agent.agent.planner import AgentPlanner
 from rag_agent.agent.policy import ToolPolicy
 from rag_agent.agent.skills import AgentSkill
+from rag_agent.audit import fingerprint
 from rag_agent.observability import get_logger
 from rag_agent.tracing import get_tracer
 
@@ -174,7 +175,12 @@ class DeveloperAgentTeam:
 
     def _run(self, run_id: str, task: str) -> TeamRunResult:
         state = TeamRunResult(run_id=run_id, task=task, status="blocked")
-        logger.info("agent_team_started", team_run_id=run_id, task=task)
+        logger.info(
+            "agent_team_started",
+            team_run_id=run_id,
+            task_fingerprint=fingerprint(task),
+            task_chars=len(task),
+        )
 
         plan_result = self._run_role(TeamRole.PLANNER, task, 0, state)
         if plan_result is None or plan_result.status != "completed":

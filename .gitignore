@@ -41,3 +41,10 @@ benchmarks/results/*_report.json
 benchmarks/results/agent_context_eval.json
 benchmarks/load/results/*.json
 benchmarks/load/results/*.md
+
+# Terraform / OpenTofu
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log

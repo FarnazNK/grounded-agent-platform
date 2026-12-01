@@ -218,10 +218,16 @@ class RAGService:
     def _index_document(
         self, *, document: DocumentRecord, job: IngestionJobRecord
     ) -> tuple[DocumentRecord, IngestionJobRecord]:
+        workspace_id = document.workspace_id
         self.store.update_ingestion_job(
-            job.id, status=IngestionStatus.processing, attempt_count=job.attempt_count + 1
+            job.id,
+            workspace_id=workspace_id,
+            status=IngestionStatus.processing,
+            attempt_count=job.attempt_count + 1,
         )
-        self.store.update_document(document.id, status=DocumentStatus.processing)
+        self.store.update_document(
+            document.id, workspace_id=workspace_id, status=DocumentStatus.processing
+        )
         try:
             chunks = chunk_text(document.content_text, settings=self.settings)
             embeddings = self.embeddings.embed_documents([chunk.content for chunk in chunks])
@@ -242,6 +248,7 @@ class RAGService:
             )
             document = self.store.update_document(
                 document.id,
+                workspace_id=workspace_id,
                 status=DocumentStatus.ready,
                 metadata={**document.metadata, "chunk_count": len(records)},
                 error_code=None,
@@ -251,6 +258,7 @@ class RAGService:
             self.retrieval_cache.invalidate_prefix(f"{document.workspace_id}:")
             job = self.store.update_ingestion_job(
                 job.id,
+                workspace_id=workspace_id,
                 status=IngestionStatus.completed,
                 completed_at=self._now(),
                 error_code=None,
@@ -258,15 +266,17 @@ class RAGService:
             )
             return document, job
         except Exception as exc:
-            self.store.delete_document_chunks(document.id)
+            self.store.delete_document_chunks(document.id, workspace_id=workspace_id)
             self.store.update_document(
                 document.id,
+                workspace_id=workspace_id,
                 status=DocumentStatus.failed,
                 error_code=getattr(exc, "code", "ingestion_failed"),
                 error_message=str(exc),
             )
             self.store.update_ingestion_job(
                 job.id,
+                workspace_id=workspace_id,
                 status=IngestionStatus.failed,
                 completed_at=self._now(),
                 error_code=getattr(exc, "code", "ingestion_failed"),
@@ -300,8 +310,10 @@ class RAGService:
         document = self.store.get_document(document_id, workspace_id)
         if not document:
             raise DocumentNotFoundError(document_id)
-        self.store.delete_document_chunks(document_id)
-        document = self.store.update_document(document_id, status=DocumentStatus.deleted)
+        self.store.delete_document_chunks(document_id, workspace_id=workspace_id)
+        document = self.store.update_document(
+            document_id, workspace_id=workspace_id, status=DocumentStatus.deleted
+        )
         self.store.bump_workspace_index_version(workspace_id)
         self.retrieval_cache.invalidate_prefix(f"{workspace_id}:")
         job = self.store.create_ingestion_job(
@@ -360,7 +372,9 @@ class RAGService:
             "validated_at": self._now().isoformat(),
         }
         saved = self.store.update_document(
-            document.id, metadata={**document.metadata, "extractions": extractions}
+            document.id,
+            workspace_id=document.workspace_id,
+            metadata={**document.metadata, "extractions": extractions},
         )
         return outcome, saved
 
@@ -372,7 +386,7 @@ class RAGService:
         self, *, user_id: str, workspace_id: str, job_id: str
     ) -> IngestionJobRecord:
         self._require_workspace_role(user_id, workspace_id, MembershipRole.viewer)
-        job = self.store.get_ingestion_job(job_id)
+        job = self.store.get_ingestion_job(job_id, workspace_id=workspace_id)
         if not job or job.workspace_id != workspace_id:
             raise IngestionNotFoundError(job_id)
         return job

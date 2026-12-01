@@ -15,8 +15,14 @@ local repository-aware developer agent or the dental clinic service.
    `postgresql+psycopg://...` and TLS. The database needs the vector extension.
 5. Set `APP_LLM_PROVIDER=deterministic` and
    `APP_EMBEDDING_PROVIDER=deterministic`. Do not add paid provider keys.
-6. Apply `alembic upgrade head` in a trusted local environment with the correct
-   database URL. Reuse existing accounts and corpus data. Bootstrap is disabled
+6. Apply migrations and create the API's own role from a trusted local machine,
+   connected as the Neon owner role:
+   `DB_HOST=<host> DB_NAME=<db> DB_MASTER_USER=<owner> DB_MASTER_PASSWORD=<pw>
+   APP_DB_USER=rag_app APP_DB_PASSWORD=<new random> APP_ENV=dev python scripts/bootstrap_database.py`.
+   Then point `APP_DATABASE_URL` at `rag_app`. Roles created in the Neon console are
+   members of `neon_superuser`, which has `BYPASSRLS`, so the API must not use them:
+   Row-Level Security would not apply. Roles created with SQL (as the script does)
+   are ordinary roles. Reuse existing accounts and corpus data. Bootstrap is disabled
    on the public production deployment.
 7. Deploy, then copy the actual production URL. Do not invent its hostname.
 
