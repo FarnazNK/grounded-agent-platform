@@ -13,6 +13,35 @@ The service answers questions from a workspace's own documents. Every answer has
 
 ![Web demo answering a question with a cited source and the pipeline trace](docs/images/web-demo.png)
 
+## AI Harness — Claude Code and multi-agent development
+
+The repository ships its own coding-agent setup, so an AI coding agent working on it follows the same rules a reviewer would:
+
+| Piece | What it does |
+| --- | --- |
+| [`CLAUDE.md`](CLAUDE.md) | Commands, architecture map and the seven security and tenancy rules every change must follow |
+| [Hooks](.claude/settings.json) ([pre-edit](.claude/hooks/protect_paths.py), [post-edit](.claude/hooks/lint_python.py)) | Before an edit: block writes to `.env` files, private keys and already-applied migrations. After an edit: run `ruff format` and `ruff check --fix` and hand remaining errors back to the agent |
+| [`security-reviewer`](.claude/agents/security-reviewer.md) subagent | Read-only review of a diff against the rules: tenant scoping, audit events, rate limits, untrusted model output, fail-closed config |
+| [`eval-analyst`](.claude/agents/eval-analyst.md) subagent | Runs every eval gate on the branch and the default branch, and explains which metrics and cases moved |
+| [`add-api-endpoint`](.claude/skills/add-api-endpoint/SKILL.md) skill | Checklist for a new endpoint: authorization, rate limit, audit event, error mapping and tests |
+| [`add-eval-case`](.claude/skills/add-eval-case/SKILL.md) skill | How to add an eval question without contaminating the held-out sets |
+
+The setup is tested like the rest of the code ([`tests/test_claude_setup.py`](tests/test_claude_setup.py)).
+
+The application's separate local [developer-agent harness](src/rag_agent/agent/harness.py) orchestrates [planner → coder → reviewer](src/rag_agent/agent/team.py). Planner and reviewer cannot write; coder writes are opt-in and review rounds are bounded. These are runtime roles, not three Claude Code subagents. [Role-policy tests](tests/test_agent_team.py).
+
+## Resume claims → evidence
+
+| Claim | Inspect the implementation or test |
+| --- | --- |
+| Claude Code skills, hooks and reviewer subagents | [Rules](CLAUDE.md), [settings](.claude/settings.json), [skills](.claude/skills/), [agents](.claude/agents/), [setup tests](tests/test_claude_setup.py) |
+| Planner/coder/reviewer workflow | [Team orchestration](src/rag_agent/agent/team.py), [tool policy](src/rag_agent/agent/policy.py), [team tests](tests/test_agent_team.py) |
+| PostgreSQL Row-Level Security; 17-test documented suite | [Migration](alembic/versions/0002_row_level_security.py), [cross-tenant integration tests](tests/test_row_level_security.py), [ADR](docs/adr/0011-row-level-security.md) |
+| HMAC audit chain | [Audit code](src/rag_agent/audit.py), [verifier](scripts/verify_audit_log.py), [tests](tests/test_audit_chain.py); HMAC requires configured key |
+| Held-out citation correctness 60% → 86% | [Documented reranking experiment](#reranking-measured-before-and-after), [held-out dataset](data/eval_datasets/hr_holdout.yaml), [evaluation runner](scripts/run_evals.py), [published performance data](frontend/src/performance.json); not a universal accuracy claim |
+| Automated evaluation and security gates | [Successful CI run on prior revision](https://github.com/FarnazNK/grounded-agent-platform/actions/runs/46545733936), [CI workflow](.github/workflows/ci.yml), [security workflow](.github/workflows/security.yml) |
+| Vercel web and API deployment | [Web](https://grounded-agent-web.vercel.app), [API docs](https://grounded-agent-api.vercel.app/docs), [deployment guide](docs/vercel-deployment.md) |
+
 ## Contents
 
 - [Capabilities](#capabilities)
@@ -29,7 +58,8 @@ The service answers questions from a workspace's own documents. Every answer has
 - [API surface](#api-surface)
 - [Response contract](#response-contract)
 - [Developer agent](#developer-agent)
-- [Coding-agent guardrails for this repository](#coding-agent-guardrails-for-this-repository)
+- [AI Harness](#ai-harness--claude-code-and-multi-agent-development)
+- [Resume claims → evidence](#resume-claims--evidence)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [Architecture decision records](#architecture-decision-records)
@@ -356,21 +386,6 @@ rag-agent dev-team --repo . --task "Trace how request authentication is enforced
 ```
 
 Details: [developer agent](docs/developer-agent.md).
-
-## Coding-agent guardrails for this repository
-
-The repository ships its own coding-agent setup, so an AI coding agent working on it follows the same rules a reviewer would:
-
-| Piece | What it does |
-| --- | --- |
-| [`CLAUDE.md`](CLAUDE.md) | Commands, architecture map and the seven security and tenancy rules every change must follow |
-| [Hooks](.claude/settings.json) | Before an edit: block writes to `.env` files, private keys and already-applied migrations. After an edit: run `ruff format` and `ruff check --fix` and hand remaining errors back to the agent |
-| [`security-reviewer`](.claude/agents/security-reviewer.md) subagent | Read-only review of a diff against the rules: tenant scoping, audit events, rate limits, untrusted model output, fail-closed config |
-| [`eval-analyst`](.claude/agents/eval-analyst.md) subagent | Runs every eval gate on the branch and the default branch, and explains which metrics and cases moved |
-| [`add-api-endpoint`](.claude/skills/add-api-endpoint/SKILL.md) skill | Checklist for a new endpoint: authorization, rate limit, audit event, error mapping and tests |
-| [`add-eval-case`](.claude/skills/add-eval-case/SKILL.md) skill | How to add an eval question without contaminating the held-out sets |
-
-The setup is tested like the rest of the code ([`tests/test_claude_setup.py`](tests/test_claude_setup.py)).
 
 ## Getting started
 
