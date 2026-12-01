@@ -7,7 +7,7 @@
 
 A multi-tenant retrieval-augmented generation (RAG) service and a policy-controlled developer agent, built in Python on FastAPI and PostgreSQL/pgvector.
 
-The service answers questions from a workspace's own documents. Every answer has to cite the sources it was given, and the service refuses before calling the model when the retrieved text doesn't cover the question. Tenant scoping, role checks, rate limits, guardrails and audit events are enforced in application code, not in prompts. Retrieval quality, refusal behaviour and latency are measured on every pull request.
+The service answers questions from a workspace's own documents. Every answer has to cite the sources it was given, and the service refuses before calling the model when the retrieved text doesn't cover the question. Tenant scoping, role checks, rate limits, guardrails and audit events are enforced in code, not in prompts, and tenant isolation is enforced a second time in the database with PostgreSQL Row-Level Security. Audit events are hash-chained so tampering is detectable. Retrieval quality, refusal behaviour and latency are measured on every pull request.
 
 [Web demo](https://grounded-agent-web.vercel.app) · [Measured performance](https://grounded-agent-web.vercel.app) (Performance tab) · [API reference (OpenAPI)](https://grounded-agent-api.vercel.app/docs) · [Security policy](SECURITY.md)
 
@@ -61,7 +61,8 @@ The service answers questions from a workspace's own documents. Every answer has
 | Prometheus + Grafana | Containers (`docker-compose.yml`, `monitoring/`) | API metrics and dashboards |
 | Web demo | Static React site, runs in the browser | Interactive, deterministic simulation of the pipeline; **makes no backend API calls** |
 | Developer agent | Local CLI (`rag-agent`) operated by an engineer | Repository-scoped tools under policy; no hosted filesystem execution |
-| Reference integrations | Optional | AWS Bedrock AgentCore (`aws_agent/`, `infra/`), gRPC retrieval (`grpc_demo/`), Kubernetes manifests (`k8s/`). Not part of the hosted service. |
+| AWS reference architecture | Terraform/OpenTofu (`infra/terraform/`) | VPC, RDS PostgreSQL, ECS Fargate service with autoscaling, ALB with HTTPS, Secrets Manager, IAM and CloudWatch alarms. Validated and plan-tested in CI with mocked providers; not applied to a live account. |
+| Reference integrations | Optional | AWS Bedrock AgentCore (`aws_agent/`, `infra/aws/`), gRPC retrieval (`grpc_demo/`), Kubernetes manifests (`k8s/`). Not part of the hosted service. |
 
 Setup and boundaries: [deployment](docs/deployment.md) · [optional components](docs/optional-demos.md).
 
