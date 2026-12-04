@@ -5,6 +5,10 @@
 [![Frontend build](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/frontend.yml/badge.svg)](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/frontend.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+**Build AI assistants that answer from your documents, cite their sources, and refuse questions when evidence is missing.**
+
+Use Grounded Agent Platform as a starting point for self-hosted document Q&A, internal knowledge assistants and policy-controlled developer agents. Explore the linked demo and API documentation below. Review deployment and security requirements before using sensitive data.
+
 A multi-tenant retrieval-augmented generation (RAG) service and a policy-controlled developer agent, built in Python on FastAPI and PostgreSQL/pgvector.
 
 The service answers questions from a workspace's own documents. Every answer has to cite the sources it was given, and the service refuses before calling the model when the retrieved text doesn't cover the question. Tenant scoping, role checks, rate limits, guardrails and audit events are enforced in code, not in prompts, and tenant isolation is enforced a second time in the database with PostgreSQL Row-Level Security. Audit events are hash-chained so tampering is detectable. Retrieval quality, refusal behaviour and latency are measured on every pull request.
