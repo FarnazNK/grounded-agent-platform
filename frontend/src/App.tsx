@@ -11,6 +11,7 @@ type Run = { question: string; result: QueryResult };
 
 const SCENARIOS = [
   { label: "Find an answer", question: SUGGESTIONS[0], hint: "Follow a citation to its source" },
+  { label: "Watch a search retry", question: "What is RRF?", hint: "See how the agent recovers missing evidence" },
   { label: "Check privacy", question: SUGGESTIONS[1], hint: "See contact details redacted" },
   { label: "Trigger a refusal", question: SUGGESTIONS[2], hint: "See the input guard stop a request" },
 ];
@@ -41,7 +42,7 @@ function Trace({ result }: { result: QueryResult }) {
       {result.candidates.length > 0 && (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Retrieval rankings">
           <table>
-            <caption>Retrieval rankings</caption>
+            <caption>Retrieval rankings · latest search</caption>
             <thead><tr><th scope="col">Source</th><th scope="col">Dense rank</th><th scope="col">Lexical rank</th><th scope="col">Fused score</th></tr></thead>
             <tbody>{result.candidates.slice(0, 8).map((candidate) => (
               <tr key={candidate.chunk_id}>
@@ -243,7 +244,7 @@ export default function App() {
           <p className="lede">The workbench runs a deterministic retrieval pipeline in your browser. The hosted API connects the same stages to its own storage and model providers.</p>
           <dl className="architecture">
             <div><dt>Screen the question</dt><dd>Input checks can stop a prompt or redact personal information before retrieval.</dd></div>
-            <div><dt>Find relevant passages</dt><dd>Dense and lexical searches rank passages independently. Weighted rank fusion combines the two lists.</dd></div>
+            <div><dt>Find relevant passages</dt><dd>Dense and lexical searches rank passages independently. Weighted rank fusion combines the two lists. If evidence is weak, the workbench can expand a known acronym and run one follow-up search.</dd></div>
             <div><dt>Check the evidence</dt><dd>An evidence threshold determines whether the available passages can support an answer.</dd></div>
             <div><dt>Validate the response</dt><dd>The browser assembles a response from selected passages, verifies source references and redacts personal information.</dd></div>
           </dl>

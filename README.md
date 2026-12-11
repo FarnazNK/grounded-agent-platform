@@ -102,7 +102,9 @@ flowchart LR
 
 ## Try it
 
-**In the browser:** open the **[live demo](https://grounded-agent-web.vercel.app)**, run a scenario for citations, redaction, or refusal, then review the source evidence and pipeline trace. You can also add your own `.txt` or `.md` file for the current browser session.
+**In the browser:** open the **[live demo](https://grounded-agent-web.vercel.app)**, run a scenario for citations, a retrieval retry, redaction, or refusal, then review the source evidence and pipeline trace. You can also add your own `.txt` or `.md` file for the current browser session.
+
+**Agentic retrieval in the browser:** the workbench starts with hybrid search. If the evidence check fails and the question contains a supported acronym, it expands that acronym and retries once. The trace records whether it answered directly, retried, or stopped for lack of evidence. Try `What is RRF?`. This deterministic controller requires no model key.
 
 **Hosted API:** open the **[interactive API docs](https://grounded-agent-api.vercel.app/docs)**. Main routes: `POST /v1/documents/upload`, `POST /v1/query`, `GET /v1/workspaces`, plus `/health/live`, `/health/ready` and `/metrics`.
 
