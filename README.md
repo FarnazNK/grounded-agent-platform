@@ -124,6 +124,12 @@ APP_LLM_PROVIDER=anthropic APP_LLM_MODEL=<model> \
   rag-agent dev-agent --repo . --skill review --task "Review the auth path for security issues"
 ```
 
+## CRM and ERP demo
+
+Read a Salesforce case and ERPNext order and invoice, then use the existing RAG API
+to retrieve the follow-up policy with citations. The demo also runs with synthetic
+records and no credentials. [Run the demo](docs/business-records-demo.md).
+
 ## Honest limitations
 
 - **Small CI eval sets:** the CI gates use small regression sets (3 RAG, 3 adversarial, 4 agent cases). Larger HR-policy sets (7 and 23 questions) run, but don't pass the answer-relevance gate with the offline providers yet, so they aren't in CI. On the 23-question set: recall 0.96, citation correctness 0.65.

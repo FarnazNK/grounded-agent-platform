@@ -1,0 +1,11 @@
+Synthetic order follow-up policy
+
+For a shipped sales order with an overdue unpaid invoice, verify the delivery
+and refer the account to Accounts Receivable for a payment reminder. Record
+the proposed follow-up in the support case for human review.
+
+For an order that is not fully delivered, ask Fulfillment to confirm the
+shipment status before promising a delivery date to the customer.
+
+For a shipped order without an overdue invoice, share the verified delivery
+status with the customer and leave the normal billing schedule in place.

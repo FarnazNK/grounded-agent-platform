@@ -1,0 +1,20 @@
+{
+  "sales_order": {
+    "name": "SO-DEMO-001",
+    "customer": "Northstar Office Supplies (fictional)",
+    "per_delivered": 100
+  },
+  "sales_invoice": {
+    "name": "INV-DEMO-001",
+    "docstatus": 1,
+    "due_date": "2025-02-01",
+    "outstanding_amount": 125.5,
+    "currency": "CAD",
+    "items": [{"sales_order": "SO-DEMO-001"}]
+  },
+  "case": {
+    "CaseNumber": "00000123",
+    "Status": "New",
+    "Account": {"Name": "Northstar Office Supplies (fictional)"}
+  }
+}
