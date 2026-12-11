@@ -174,34 +174,71 @@ export function runPipeline(rawQuestion: string, docs: DemoDocument[]): QueryRes
 
   // 3. Embed + search
   const all = passages(docs);
-  const terms = [...new Set(tokenize(question))];
-  const qvec = embed(terms);
-  step({ id: "embed", title: "Embed the question", status: "info", code: "embeddings.py", detail: `${terms.length} terms → ${SETTINGS.dimensions}-dimension hashed-token vector. Search space: ${all.length} chunks from ${docs.length} documents.` });
+  function retrieve(query: string, attempt: string) {
+    const terms = [...new Set(tokenize(query))];
+    const qvec = embed(terms);
+    step({ id: attempt + "-embed", title: "Embed the question", status: "info", code: "embeddings.py", detail: `${terms.length} terms → ${SETTINGS.dimensions}-dimension hashed-token vector. Search space: ${all.length} chunks from ${docs.length} documents.` });
 
-  const dense = all.map(p => ({ p, score: cosine(qvec, p.vector) })).filter(s => s.score > 0).sort((a, b) => b.score - a.score).slice(0, SETTINGS.top_k_dense);
-  step({ id: "dense", title: "Dense vector search", status: "info", code: "postgres_store.py · pgvector", detail: `Top ${dense.length} chunks by cosine similarity.` });
+    const dense = all.map(p => ({ p, score: cosine(qvec, p.vector) })).filter(s => s.score > 0).sort((a, b) => b.score - a.score).slice(0, SETTINGS.top_k_dense);
+    step({ id: attempt + "-dense", title: "Dense vector search", status: "info", code: "postgres_store.py · pgvector", detail: `Top ${dense.length} chunks by cosine similarity.` });
 
-  const lexical = bm25(terms, all).filter(s => s.score > 0).sort((a, b) => b.score - a.score).slice(0, SETTINGS.top_k_sparse);
-  step({ id: "lexical", title: "Lexical full-text search", status: "info", code: "postgres_store.py · full-text", detail: `${lexical.length} chunks contain question terms (BM25 ranking).` });
+    const lexical = bm25(terms, all).filter(s => s.score > 0).sort((a, b) => b.score - a.score).slice(0, SETTINGS.top_k_sparse);
+    step({ id: attempt + "-lexical", title: "Lexical full-text search", status: "info", code: "postgres_store.py · full-text", detail: `${lexical.length} chunks contain question terms (BM25 ranking).` });
 
-  // 4. Weighted reciprocal-rank fusion — same formula as retrieval.py
-  const fused = new Map<string, Candidate>();
-  const add = (list: { p: Passage; score: number }[], weight: number, kind: "dense" | "lexical") => list.forEach(({ p, score }, rank) => {
-    const c = fused.get(p.chunk_id) ?? { chunk_id: p.chunk_id, source_name: p.source_name, content: p.content, fused_score: 0, selected: false };
-    c.fused_score += weight / (SETTINGS.rrf_k + rank + 1);
-    if (kind === "dense") { c.dense_rank = rank + 1; c.vector_score = score; } else { c.lexical_rank = rank + 1; c.lexical_score = score; }
-    fused.set(p.chunk_id, c);
-  });
-  add(dense, SETTINGS.dense_weight, "dense");
-  add(lexical, SETTINGS.sparse_weight, "lexical");
-  const max = Math.max(0, ...[...fused.values()].map(c => c.fused_score));
-  const candidates = [...fused.values()].map(c => ({ ...c, fused_score: max ? c.fused_score / max : 0 })).sort((a, b) => b.fused_score - a.fused_score);
-  const kept = candidates.filter(c => c.fused_score >= SETTINGS.min_fused_score).slice(0, SETTINGS.top_k_final);
-  step({ id: "fusion", title: "Reciprocal-rank fusion", status: "info", code: "retrieval.py", detail: `Merged both lists with weights dense ${SETTINGS.dense_weight} / lexical ${SETTINGS.sparse_weight}, k=${SETTINGS.rrf_k}. Kept top ${kept.length} with fused score ≥ ${SETTINGS.min_fused_score}.` });
+    // 4. Weighted reciprocal-rank fusion — same formula as retrieval.py
+    const fused = new Map<string, Candidate>();
+    const add = (list: { p: Passage; score: number }[], weight: number, kind: "dense" | "lexical") => list.forEach(({ p, score }, rank) => {
+      const c = fused.get(p.chunk_id) ?? { chunk_id: p.chunk_id, source_name: p.source_name, content: p.content, fused_score: 0, selected: false };
+      c.fused_score += weight / (SETTINGS.rrf_k + rank + 1);
+      if (kind === "dense") { c.dense_rank = rank + 1; c.vector_score = score; } else { c.lexical_rank = rank + 1; c.lexical_score = score; }
+      fused.set(p.chunk_id, c);
+    });
+    add(dense, SETTINGS.dense_weight, "dense");
+    add(lexical, SETTINGS.sparse_weight, "lexical");
+    const max = Math.max(0, ...[...fused.values()].map(c => c.fused_score));
+    const candidates = [...fused.values()].map(c => ({ ...c, fused_score: max ? c.fused_score / max : 0 })).sort((a, b) => b.fused_score - a.fused_score);
+    const kept = candidates.filter(c => c.fused_score >= SETTINGS.min_fused_score).slice(0, SETTINGS.top_k_final);
+    step({ id: attempt + "-fusion", title: "Reciprocal-rank fusion", status: "info", code: "retrieval.py", detail: `Merged both lists with weights dense ${SETTINGS.dense_weight} / lexical ${SETTINGS.sparse_weight}, k=${SETTINGS.rrf_k}. Kept top ${kept.length} with fused score ≥ ${SETTINGS.min_fused_score}.` });
 
-  // 5. Grounding check: only answer from passages that share terms with the question
-  const best = lexical[0]?.score ?? 0;
-  const context = kept.filter(c => (c.lexical_score ?? 0) >= Math.max(0.8, best * 0.6)).slice(0, 3);
+    // 5. Grounding check: only answer from passages that share terms with the question
+    const best = lexical[0]?.score ?? 0;
+    const context = kept.filter(c => (c.lexical_score ?? 0) >= Math.max(0.8, best * 0.6)).slice(0, 3);
+    return { candidates, context };
+  }
+
+  let { candidates, context } = retrieve(question, "initial");
+  if (!context.length) {
+    const rewritten = question
+      .replace(/\bRRF\b/gi, "reciprocal rank fusion")
+      .replace(/\bRBAC\b/gi, "role based authorization")
+      .replace(/\bPII\b/gi, "personal information");
+    if (rewritten !== question) {
+      step({
+        id: "decision",
+        title: "Retrieval decision",
+        status: "info",
+        code: "demo.ts · one retry allowed",
+        detail: "The first search found insufficient evidence. Expanded a known acronym and searched the same workspace again.",
+      });
+      ({ candidates, context } = retrieve(rewritten, "retry"));
+    } else {
+      step({
+        id: "decision",
+        title: "Retrieval decision",
+        status: "info",
+        code: "demo.ts · bounded retrieval",
+        detail: "The first search found insufficient evidence and no supported reformulation applies.",
+      });
+    }
+  } else {
+    step({
+      id: "decision",
+      title: "Retrieval decision",
+      status: "pass",
+      code: "demo.ts · bounded retrieval",
+      detail: "The first search found enough evidence. No follow-up search was needed.",
+    });
+  }
   context.forEach(c => { const x = candidates.find(y => y.chunk_id === c.chunk_id); if (x) x.selected = true; });
   if (!context.length) {
     step({ id: "context", title: "Grounding check", status: "block", code: "service.py", detail: "No retrieved chunk is relevant enough to support an answer, so the assistant refuses instead of guessing." });
