@@ -102,7 +102,7 @@ flowchart LR
 
 ## Try it
 
-**In the browser:** open the **[live demo](https://grounded-agent-web.vercel.app)**, ask a question about the sample documents or add your own `.txt`/`.md` file (read in the browser, never uploaded), and watch each pipeline stage.
+**In the browser:** open the **[live demo](https://grounded-agent-web.vercel.app)**, run a scenario for citations, redaction, or refusal, then review the source evidence and pipeline trace. You can also add your own `.txt` or `.md` file for the current browser session.
 
 **Hosted API:** open the **[interactive API docs](https://grounded-agent-api.vercel.app/docs)**. Main routes: `POST /v1/documents/upload`, `POST /v1/query`, `GET /v1/workspaces`, plus `/health/live`, `/health/ready` and `/metrics`.
 
