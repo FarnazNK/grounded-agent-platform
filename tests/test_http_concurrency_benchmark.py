@@ -49,9 +49,7 @@ def test_rejects_nonlocal_targets(url):
     ],
 )
 def test_response_outcomes(status, result, expected):
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(status, json={"result": result})
-    )
+    transport = httpx.MockTransport(lambda request: httpx.Response(status, json={"result": result}))
     with httpx.Client(base_url="http://localhost:8000", transport=transport) as client:
         sample = bench.request_once(client, "workspace", "question")
     assert sample.outcome == expected
