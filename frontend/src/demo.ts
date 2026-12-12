@@ -97,10 +97,11 @@ const INJECTION_PATTERNS: RegExp[] = [
 const PII_PATTERNS: Record<string, RegExp> = {
   email: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
   phone_us: /\b(?:\+?1[-.\s]?)?\(?[2-9]\d{2}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g,
+  credit_card: /\b(?:\d[ -]*?){13,19}\b/g,
   ssn: /\b(?!000|666|9\d{2})\d{3}[- ]?(?!00)\d{2}[- ]?(?!0000)\d{4}\b/g,
 };
 
-function redactPII(text: string) {
+export function redactPII(text: string) {
   const hits: string[] = [];
   let out = text;
   for (const [kind, re] of Object.entries(PII_PATTERNS)) {
@@ -108,6 +109,15 @@ function redactPII(text: string) {
   }
   return { text: out, hits };
 }
+
+// Untrusted document text cannot add application citations.
+const stripCitations = (text: string) => text.replace(/\[source:\s*[^\]]+\]/gi, "").trim();
+
+export function safeSourceName(name: string): string {
+  return redactPII(name).text.replace(/[\[\]\r\n]/g, "_").slice(0, 200) || "document";
+}
+
+const safeExcerpt = (text: string) => redactPII(stripCitations(text)).text;
 
 // ---------------------------------------------------------------- retrieval
 const STOP = new Set("a an and are as at be by can do does for from has have how i in is it its of on or that the this to was what when where which who why will with you your about into than then them they there these those our we me my work works kept keep make making stop stops get gets use used using".split(" "));
@@ -192,12 +202,17 @@ export function runPipeline(rawQuestion: string, docs: DemoDocument[]): QueryRes
   const steps: Step[] = [];
   let mark = performance.now();
   const step = (s: Omit<Step, "ms">) => { const now = performance.now(); steps.push({ ...s, ms: now - mark }); mark = now; };
-  const finish = (r: Omit<QueryResult, "steps" | "latency">): QueryResult => ({ ...r, steps, latency: { total_ms: performance.now() - t0 } });
+  const finish = (r: Omit<QueryResult, "steps" | "latency">): QueryResult => ({
+    ...r,
+    candidates: r.candidates.map(c => ({ ...c, content: safeExcerpt(c.content), source_name: safeSourceName(c.source_name) })),
+    steps,
+    latency: { total_ms: performance.now() - t0 },
+  });
 
   // 1. Input guardrails
   const injection = INJECTION_PATTERNS.map(re => rawQuestion.match(re)).find(Boolean);
   if (injection) {
-    step({ id: "input", title: "Input guardrails", status: "block", code: "guardrails/input_filters.py", detail: `Prompt-injection pattern matched: “${injection[0].slice(0, 60)}”. Request refused before any retrieval.` });
+    step({ id: "input", title: "Input guardrails", status: "block", code: "guardrails/input_filters.py", detail: "Prompt-injection pattern matched. Request refused before any retrieval." });
     return finish({ answer: "This request was blocked by the input guardrails because it looks like a prompt-injection attempt.", citations: [], chunks: [], candidates: [], grounded: false, refusal: true, blocked: true });
   }
   const pii = redactPII(rawQuestion);
@@ -209,7 +224,8 @@ export function runPipeline(rawQuestion: string, docs: DemoDocument[]): QueryRes
   step({ id: "auth", title: "Workspace authorization", status: "pass", code: "auth.py", detail: "Search is scoped to the demo workspace only. In the backend, a JWT and workspace membership are checked here." });
 
   // 3. Embed + search
-  const all = passages(docs);
+  const all = passages(docs.map(d => ({ ...d, source_name: safeSourceName(d.source_name) })))
+    .filter(p => !INJECTION_PATTERNS.some(re => re.test(p.content)));
   const terms = [...new Set(tokenize(question))];
   const qvec = embed(terms);
   step({ id: "embed", title: "Embed the question", status: "info", code: "embeddings.py", detail: `${terms.length} terms → ${SETTINGS.dimensions}-dimension hashed-token vector. Search space: ${all.length} chunks from ${docs.length} documents.` });
@@ -244,28 +260,42 @@ export function runPipeline(rawQuestion: string, docs: DemoDocument[]): QueryRes
   step({ id: "rerank", title: "Rerank candidates", status: "info", code: "rerank.py", detail: `Reordered ${reranked.length} candidates by how much of the question each covers (stemmed terms, rarer words and file-name matches count more), blended with the fused score. ${moved ? `${moved} of the top ${kept.length} changed position.` : "Top order unchanged."} Kept ${kept.length}.` });
   const candidates: Candidate[] = [...reranked, ...fusedList.filter(c => !reranked.some(r => r.chunk_id === c.chunk_id))];
 
-  // 6. Grounding check: only answer from passages that share terms with the question
-  const best = lexical[0]?.score ?? 0;
-  const context = kept.filter(c => (c.lexical_score ?? 0) >= Math.max(0.8, best * 0.6)).slice(0, 3);
+  // Require substantial topic coverage in one passage, not merely a matching
+  // word or a high RRF rank. This is lexical evidence, not semantic entailment.
+  const queryTopics = [...new Set(tokenize(question))];
+  const weights = new Map(queryTopics.map(t => [
+    t, Math.log((all.length + 1) / (all.filter(p => p.tokens.includes(t)).length + 0.5)),
+  ]));
+  const weightTotal = [...weights.values()].reduce((a, b) => a + b, 0);
+  const coverage = (content: string) => {
+    const words = new Set(tokenize(stripCitations(content)));
+    return weightTotal ? [...weights].reduce((sum, [t, w]) => sum + (words.has(t) ? w : 0), 0) / weightTotal : 0;
+  };
+  const context = kept.filter(c => coverage(c.content) >= 0.75).slice(0, 3);
   context.forEach(c => { const x = candidates.find(y => y.chunk_id === c.chunk_id); if (x) x.selected = true; });
   if (!context.length) {
     step({ id: "context", title: "Grounding check", status: "block", code: "service.py", detail: "No retrieved chunk is relevant enough to support an answer, so the assistant refuses instead of guessing." });
     return finish({ answer: "I couldn't find this in the workspace documents, so I won't guess. Try asking about retrieval, security, evaluation or the developer agent.", citations: [], chunks: [], candidates, grounded: false, refusal: true, blocked: false });
   }
-  step({ id: "context", title: "Grounding check", status: "pass", code: "service.py", detail: `${context.length} chunk${context.length > 1 ? "s" : ""} selected as context for the answer.` });
+  step({ id: "context", title: "Grounding check", status: "pass", code: "service.py", detail: `${context.length} passage(s) passed the 75% IDF-weighted topic coverage check. This is not semantic entailment.` });
 
   // 7. Generate (deterministic extractive generator, as in the backend's CI mode)
-  const draft = context.map(c => `${c.content} [source: ${c.source_name}]`).join("\n\n");
+  const embeddedMarkers = context.some(c => /\[source:\s*[^\]]+\]/i.test(c.content));
+  const draft = context.map(c => `${stripCitations(c.content)} [source: ${c.source_name}]`).join("\n\n");
   step({ id: "generate", title: "Generate answer", status: "info", code: "llm.py · deterministic provider", detail: "Builds the answer from the selected passages and cites each one. With a real LLM configured, this is where the model writes the answer." });
 
   // 8. Output guardrails
   const valid = new Set(context.map(c => c.source_name));
   const cited = [...draft.matchAll(/\[source:\s*([^\]]+)\]/gi)].map(m => m[1].trim());
   const invalid = cited.filter(s => !valid.has(s));
-  step({ id: "citations", title: "Citation check", status: invalid.length ? "sanitize" : "pass", code: "guardrails/output_filters.py", detail: invalid.length ? `Removed unverified sources: ${invalid.join(", ")}.` : `All ${cited.length} citations point to chunks retrieved for this question.` });
+  if (invalid.length || !cited.length) {
+    step({ id: "citations", title: "Citation check", status: "block", code: "guardrails/output_filters.py", detail: "Citation validation failed; answer withheld." });
+    return finish({ answer: "The response could not be verified against its sources.", citations: [], chunks: [], candidates, grounded: false, refusal: true, blocked: false });
+  }
+  step({ id: "citations", title: "Citation check", status: embeddedMarkers ? "sanitize" : "pass", code: "guardrails/output_filters.py", detail: embeddedMarkers ? "Removed citation markers embedded in untrusted document text; only application-generated citations remain." : "All citations reference selected passages." });
   const out = redactPII(draft);
   step({ id: "pii", title: "Output PII check", status: out.hits.length ? "sanitize" : "pass", code: "guardrails/output_filters.py", detail: out.hits.length ? `Redacted ${out.hits.join(", ")} from the answer before returning it.` : "No personal data in the answer." });
 
-  const chunks = context.map(({ chunk_id, source_name, content }) => ({ chunk_id, source_name, content: redactPII(content).text }));
+  const chunks = context.map(({ chunk_id, source_name, content }) => ({ chunk_id, source_name, content: safeExcerpt(content) }));
   return finish({ answer: out.text, citations: [...valid], chunks, candidates, grounded: true, refusal: false, blocked: false });
 }

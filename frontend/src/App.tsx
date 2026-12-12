@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import Performance from "./Performance";
 import report from "./performance.json";
-import { runPipeline, SAMPLE_DOCUMENTS, SUGGESTIONS, SETTINGS, type DemoDocument, type QueryResult, type Step } from "./demo";
+import { runPipeline, redactPII, safeSourceName, SAMPLE_DOCUMENTS, SUGGESTIONS, SETTINGS, type DemoDocument, type QueryResult, type Step } from "./demo";
 
 type Exchange = { question: string; result: QueryResult };
 type Page = "ask" | "how" | "documents" | "performance";
 
 const REPO_URL = "https://github.com/FarnazNK/grounded-agent-platform";
-const CODE_URL = `${REPO_URL}/blob/main/src/rag_agent/`;
+const CODE_URL = `${REPO_URL}/blob/feature/react-workspace-ui/src/rag_agent/`;
 const MAX_UPLOAD_BYTES = 200 * 1024;
 
 const STATUS_LABEL: Record<Step["status"], string> = { pass: "Passed", block: "Stopped", sanitize: "Redacted", info: "Done" };
@@ -53,7 +53,7 @@ function HowItWorks({ onOpenPerformance }: { onOpenPerformance: () => void }) {
     ["Rank fusion", `Weighted reciprocal-rank fusion (dense ${SETTINGS.dense_weight}, lexical ${SETTINGS.sparse_weight}, k=${SETTINGS.rrf_k}) merges both lists.`, "retrieval.py"],
     ["Reranking", `A lexical reranker reorders the top ${SETTINGS.rerank_candidates} candidates by query coverage before ${SETTINGS.top_k_final} are kept. An LLM reranker is optional.`, "rerank.py"],
     ["Generation", "Anthropic, OpenAI or a deterministic provider writes an answer from the retrieved context only.", "llm.py"],
-    ["Output guardrails", "Citation check drops sources that weren't retrieved; PII in the answer is redacted.", "guardrails/output_filters.py"],
+    ["Output guardrails", "Citation integrity is checked; the browser demo removes embedded citation markers and redacts answer and trace excerpts.", "guardrails/output_filters.py"],
   ];
   const agent = [
     ["Select context", "Picks relevant repository files within a fixed budget."],
@@ -89,7 +89,7 @@ function HowItWorks({ onOpenPerformance }: { onOpenPerformance: () => void }) {
       <p className="perf-footnote"><button type="button" className="linklike" onClick={onOpenPerformance}>See the measured results and every failing case →</button></p>
 
       <div className="demo-note">
-        <strong>What this demo runs:</strong> a browser port of the backend's deterministic CI mode, with the same guardrail patterns, the same fusion formula and weights, the same lexical reranker, and a hashed-token embedding. The hosted backend swaps in pgvector, PostgreSQL full-text search and an LLM provider. <a href={REPO_URL} target="_blank" rel="noreferrer">Read the source →</a>
+        <strong>What this demo runs:</strong> an offline TypeScript approximation with hashed-token embeddings and a conservative lexical evidence gate. Authenticated backend workspaces use PostgreSQL/pgvector and a configured provider. Lexical evidence is not semantic entailment. <a href={REPO_URL} target="_blank" rel="noreferrer">Read the source →</a>
       </div>
     </section>
   );
@@ -106,7 +106,7 @@ export default function App() {
   function send(q: string) {
     q = q.trim();
     if (!q) return;
-    setHistory(items => [...items, { question: q, result: runPipeline(q, documents) }]);
+    setHistory(items => [...items, { question: redactPII(q).text, result: runPipeline(q, documents) }]);
     setQuestion("");
   }
 
@@ -118,7 +118,7 @@ export default function App() {
     if (!/\.(txt|md)$/i.test(file.name)) { setError("The demo reads .txt and .md files only."); return; }
     if (file.size > MAX_UPLOAD_BYTES) { setError("Please choose a file under 200 KB."); return; }
     const text = await file.text();
-    setDocuments(existing => [{ id: `local-${Date.now()}`, source_name: file.name, status: "local", file_size: file.size, updated_at: new Date().toISOString(), text }, ...existing]);
+    setDocuments(existing => [{ id: `local-${Date.now()}`, source_name: safeSourceName(file.name), status: "local", file_size: file.size, updated_at: new Date().toISOString(), text }, ...existing]);
   }
 
   const title = { ask: "Ask documents", how: "How it works", documents: "Document library", performance: "Performance" }[page];
@@ -160,7 +160,7 @@ export default function App() {
                 <div className="answer-line"><span className="answer-icon">✳</span><div className="answer-body">
                   <div className={"answer-text" + (entry.result.refusal ? " refused" : "")}>{entry.result.answer}</div>
                   <div className="answer-meta">
-                    <span>{entry.result.blocked ? "Blocked by guardrails" : entry.result.refusal ? "Refused — no supporting source" : "Grounded response"}</span>
+                    <span>{entry.result.blocked ? "Blocked by guardrails" : entry.result.refusal ? "Refused — no supporting source" : "Cited excerpt · lexical evidence"}</span>
                     <span>{entry.result.steps.length} pipeline steps</span>
                     <span title="Timed in this browser simulation, not the hosted backend">{entry.result.latency.total_ms.toFixed(1)} ms in your browser</span>
                     <button type="button" className="linklike" onClick={() => setPage("performance")}>Backend performance →</button>
