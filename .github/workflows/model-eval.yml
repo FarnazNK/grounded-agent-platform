@@ -18,6 +18,15 @@ on:
         description: Answering model ID (as the provider names it)
         type: string
         required: true
+      embedding_provider:
+        description: Embedding provider (OpenAI uses API credits)
+        type: choice
+        options: [deterministic, openai]
+        default: deterministic
+      embedding_model:
+        description: Embedding model ID (required for OpenAI; must support 256 dimensions)
+        type: string
+        default: text-embedding-3-small
       judge_provider:
         description: Judge provider
         type: choice
@@ -53,7 +62,8 @@ jobs:
     timeout-minutes: 30
     env:
       APP_JWT_SECRET: model-eval-secret-model-eval-secret-xx
-      APP_EMBEDDING_PROVIDER: deterministic
+      APP_EMBEDDING_PROVIDER: ${{ inputs.embedding_provider }}
+      APP_EMBEDDING_MODEL: ${{ inputs.embedding_provider == 'deterministic' && 'deterministic-embedding' || inputs.embedding_model }}
       APP_LLM_PROVIDER: ${{ inputs.provider }}
       APP_LLM_MODEL: ${{ inputs.model }}
       APP_JUDGE_PROVIDER: ${{ inputs.judge_provider }}
@@ -72,7 +82,8 @@ jobs:
           pip install -e .
       - name: Check the needed API keys are set
         run: |
-          for p in "$APP_LLM_PROVIDER" "$APP_JUDGE_PROVIDER"; do
+          for p in "$APP_LLM_PROVIDER" "$APP_JUDGE_PROVIDER" "$APP_EMBEDDING_PROVIDER"; do
+            if [ "$p" = deterministic ]; then continue; fi
             key="$(echo "$p" | tr a-z A-Z)_API_KEY"
             if [ -z "${!key}" ]; then
               echo "::error::Add the $key repository secret to run with provider '$p'."
