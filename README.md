@@ -93,12 +93,16 @@ The application's separate local [developer-agent harness](src/rag_agent/agent/h
 | PostgreSQL + pgvector | Container or managed Postgres | Documents, chunks, embeddings, full-text index, tenancy and ingestion-job state |
 | Redis / Valkey (optional) | Container or managed cache | Rate limits and retrieval cache shared across API replicas |
 | Prometheus + Grafana | Containers (`docker-compose.yml`, `monitoring/`) | API metrics and dashboards |
-| Web demo | Static React site, runs in the browser | Interactive, deterministic simulation of the pipeline; **makes no backend API calls** |
+| Web demo | Static React site | Offline deterministic approximation plus a bounded live Python API demo using a separate synthetic in-memory corpus; no private workspace data or paid calls |
 | Developer agent | Local CLI (`rag-agent`) operated by an engineer | Repository-scoped tools under policy; no hosted filesystem execution |
 | AWS reference architecture | Terraform/OpenTofu (`infra/terraform/`) | VPC, RDS PostgreSQL, ECS Fargate service with autoscaling, ALB with HTTPS, Secrets Manager, IAM and CloudWatch alarms. Validated and plan-tested in CI with mocked providers; not applied to a live account. |
 | Reference integrations | Optional | AWS Bedrock AgentCore (`aws_agent/`, `infra/aws/`), gRPC retrieval (`grpc_demo/`), Kubernetes manifests (`k8s/`). Not part of the hosted service. |
 
 Setup and boundaries: [deployment](docs/deployment.md) · [optional components](docs/optional-demos.md).
+
+## Live public examples
+
+The web demo now includes a separate **Live API demo**. Four fixed example requests call `GET /v1/demo/{scenario}` and exercise the deployed Python RAG service, authorization, retrieval, refusals and output filtering against an isolated synthetic in-memory corpus. This is not a PostgreSQL or hosted-model benchmark. Arbitrary visitor questions and files remain local in offline mode. The offline UI strips embedded citation markers, redacts candidate excerpts, and requires conservative single-passage topic coverage before presenting an extract. Lexical evidence does not establish semantic entailment.
 
 ## Architecture
 

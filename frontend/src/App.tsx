@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import Performance from "./Performance";
+import LiveDemo from "./LiveDemo";
 import report from "./performance.json";
 import { runPipeline, redactPII, safeSourceName, SAMPLE_DOCUMENTS, SUGGESTIONS, SETTINGS, type DemoDocument, type QueryResult, type Step } from "./demo";
 
 type Exchange = { question: string; result: QueryResult };
-type Page = "ask" | "how" | "documents" | "performance";
+type Page = "ask" | "how" | "documents" | "performance" | "live";
 
 const REPO_URL = "https://github.com/FarnazNK/grounded-agent-platform";
 const CODE_URL = `${REPO_URL}/blob/feature/react-workspace-ui/src/rag_agent/`;
@@ -89,7 +90,7 @@ function HowItWorks({ onOpenPerformance }: { onOpenPerformance: () => void }) {
       <p className="perf-footnote"><button type="button" className="linklike" onClick={onOpenPerformance}>See the measured results and every failing case →</button></p>
 
       <div className="demo-note">
-        <strong>What this demo runs:</strong> an offline TypeScript approximation with hashed-token embeddings and a conservative lexical evidence gate. Authenticated backend workspaces use PostgreSQL/pgvector and a configured provider. Lexical evidence is not semantic entailment. <a href={REPO_URL} target="_blank" rel="noreferrer">Read the source →</a>
+        <strong>What this demo runs:</strong> an offline TypeScript approximation with hashed-token embeddings and a conservative lexical evidence gate. The live API demo invokes the actual Python service with an isolated in-memory synthetic corpus and deterministic providers. Authenticated backend workspaces use PostgreSQL/pgvector; the public sample does not. Lexical evidence is not semantic entailment. <a href={REPO_URL} target="_blank" rel="noreferrer">Read the source →</a>
       </div>
     </section>
   );
@@ -121,7 +122,7 @@ export default function App() {
     setDocuments(existing => [{ id: `local-${Date.now()}`, source_name: safeSourceName(file.name), status: "local", file_size: file.size, updated_at: new Date().toISOString(), text }, ...existing]);
   }
 
-  const title = { ask: "Ask documents", how: "How it works", documents: "Document library", performance: "Performance" }[page];
+  const title = { ask: "Ask documents", how: "How it works", documents: "Document library", performance: "Performance", live: "Live API demo" }[page];
 
   return (
     <div className="layout">
@@ -131,19 +132,20 @@ export default function App() {
         <div className="workspace-select">Grounded Agent docs</div>
         <nav aria-label="Main navigation">
           <button className={"nav-link " + (page === "ask" ? "selected" : "")} onClick={() => setPage("ask")}><span>✧</span> Ask documents</button>
+          <button className={"nav-link " + (page === "live" ? "selected" : "")} onClick={() => setPage("live")}><span>↗</span> Live API demo</button>
           <button className={"nav-link " + (page === "how" ? "selected" : "")} onClick={() => setPage("how")}><span>⇢</span> How it works</button>
           <button className={"nav-link " + (page === "performance" ? "selected" : "")} onClick={() => setPage("performance")}><span>◔</span> Performance</button>
           <button className={"nav-link " + (page === "documents" ? "selected" : "")} onClick={() => setPage("documents")}><span>▤</span> Document library <span className="count">{documents.length}</span></button>
         </nav>
         <div className="sidebar-foot">
-          <div className="user-details"><strong>Public demo</strong><small>No sign-in · runs in your browser</small></div>
+          <div className="user-details"><strong>Public demo</strong><small>No sign-in · local or live sample</small></div>
           <a className="signout" href={REPO_URL} target="_blank" rel="noreferrer" title="View source on GitHub">↗</a>
         </div>
       </aside>
       <main className="content">
         <header className="topbar">
           <span>Workspace <span className="crumb">/</span> {title}</span>
-          <span className="api-chip"><span className="status-dot" /> Demo mode · free, no API calls</span>
+          <span className="api-chip"><span className="status-dot" /> {page === "live" ? "Live Python API · synthetic data" : "Offline demo · local browser"}</span>
         </header>
         {page === "ask" ? (
           <div className="chat-area">
@@ -151,6 +153,7 @@ export default function App() {
               {history.length === 0 ? <div className="welcome">
                 <div className="welcome-symbol">✳</div><span className="eyebrow">SEE EVERY STEP OF THE PIPELINE</span>
                 <h1>Ask a question, watch it flow</h1>
+                <button className="primary" onClick={() => setPage("live")}>Try the live Python API →</button>
                 <p>Each answer shows the full workflow: guardrails, hybrid search, rank fusion, reranking, grounding and output checks. Try a normal question, one that touches personal data, and a prompt-injection attempt.</p>
                 <div className="suggestions">
                   {SUGGESTIONS.map(s => <button key={s} onClick={() => send(s)}>{s} <span>↗</span></button>)}
@@ -180,7 +183,7 @@ export default function App() {
               <p>Runs the platform's deterministic pipeline in your browser. <button type="button" className="linklike" onClick={() => setPage("how")}>How it works</button> · <a href={REPO_URL} target="_blank" rel="noreferrer">Source</a></p>
             </form>
           </div>
-        ) : page === "how" ? <HowItWorks onOpenPerformance={() => setPage("performance")} /> : page === "performance" ? <Performance /> : (
+        ) : page === "live" ? <LiveDemo /> : page === "how" ? <HowItWorks onOpenPerformance={() => setPage("performance")} /> : page === "performance" ? <Performance /> : (
           <section className="documents-area">
             <div className="page-heading">
               <div><span className="eyebrow">KNOWLEDGE BASE</span><h1>Document library</h1><p>Sample documents for this demo. Add your own .txt or .md file to ask questions about it; it stays in your browser and is gone when you leave.</p></div>
