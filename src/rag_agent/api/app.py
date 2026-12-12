@@ -47,6 +47,7 @@ from rag_agent.audit import audit_event, fingerprint
 from rag_agent.auth import decode_access_token
 from rag_agent.config import get_settings
 from rag_agent.db import get_session_factory, ping_database
+from rag_agent.demo import DemoScenario, run_public_demo
 from rag_agent.errors import (
     AppError,
     AuthenticationRequiredError,
@@ -235,6 +236,22 @@ def create_app(service: RAGService | None = None) -> FastAPI:
             "liveness": "/health/live",
             "readiness": "/health/ready",
         }
+
+    @app.get("/v1/demo/{scenario}", response_model=QueryResponse)
+    def public_demo(scenario: DemoScenario, request: Request):
+        # Fixed synthetic questions only. No production workspace or provider credentials.
+        app.state.auth_rate_limiter.check(
+            f"public-demo:{client_ip(request, settings.trusted_proxy_count)}"
+        )
+        result = run_public_demo(scenario, request.state.request_id)
+        audit_event(
+            "demo.query",
+            outcome="success",
+            request_id=request.state.request_id,
+            scenario=scenario.value,
+            refusal=result.refusal,
+        )
+        return QueryResponse(result=result)
 
     @app.get("/health/live")
     def live() -> dict[str, str]:

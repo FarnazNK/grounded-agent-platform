@@ -15,7 +15,7 @@ A React/Vite/TypeScript front end that shows how Grounded Agent Platform answers
 
 ## Safety
 
-The demo runs entirely in the visitor's browser. It makes no API calls, so it cannot reach the backend, its database, or any credentials. A strict Content-Security-Policy in `vercel.json` blocks requests to other origins.
+The offline mode runs in the browser and never sends uploaded files or free-text questions to a server. The separate Live API demo sends only four fixed scenario IDs via a same-origin Vercel rewrite to the deployed Python API. It uses an isolated synthetic in-memory store and deterministic providers, not customer data, PostgreSQL or paid models. The live endpoint is rate limited and exposes no credentials. CSP remains same-origin. The offline evidence gate is deliberately conservative; lexical coverage is not semantic entailment.
 
 The full platform (pgvector + full-text hybrid search, LLM generation, guardrails, workspace authorization) is the Python backend in this repository; see the root README.
 
