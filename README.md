@@ -487,7 +487,7 @@ All settings are environment variables prefixed with `APP_`, validated at startu
 ## Free Cloudflare Workers AI (optional)
 
 The runtime makes direct requests only to Cloudflare Workers AI's Chat Completions endpoint,
-using the fixed `@cf/meta/llama-3.1-8b-instruct-fp8-fast` model. It caps request input at
+using the fixed `@cf/ibm-granite/granite-4.0-h-micro` model. It caps request input at
 12,000 characters, output at 384 tokens, timeout at 15 seconds and performs no automatic retries.
 Missing credentials, rejected responses, timeouts and exhausted quota fall back to deterministic
 answers. No OpenAI or Anthropic API is used as a fallback.
