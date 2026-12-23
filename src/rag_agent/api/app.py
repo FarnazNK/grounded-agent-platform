@@ -243,7 +243,7 @@ def create_app(service: RAGService | None = None) -> FastAPI:
         app.state.auth_rate_limiter.check(
             f"public-demo:{client_ip(request, settings.trusted_proxy_count)}"
         )
-        result = run_public_demo(scenario, request.state.request_id)
+        result = run_public_demo(scenario, request.state.request_id, settings)
         audit_event(
             "demo.query",
             outcome="success",
