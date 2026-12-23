@@ -483,3 +483,49 @@ All settings are environment variables prefixed with `APP_`, validated at startu
 ## License
 
 [MIT](LICENSE)
+
+## Free Cloudflare Workers AI (optional)
+
+The runtime makes direct requests only to Cloudflare Workers AI's Chat Completions endpoint,
+using the fixed `@cf/meta/llama-3.1-8b-instruct-fp8-fast` model. It caps request input at
+12,000 characters, output at 384 tokens, timeout at 15 seconds and performs no automatic retries.
+Missing credentials, rejected responses, timeouts and exhausted quota fall back to deterministic
+answers. No OpenAI or Anthropic API is used as a fallback.
+
+**Billing safety:** use a Cloudflare account on **Workers Free**, not Workers Paid. The free
+allocation is shared by applications on the account: currently 10,000 neurons/day, resetting at
+00:00 UTC. Requests beyond the allocation fail on Workers Free. The opt-in flag below is an
+operator acknowledgement, not an independent verification of the account's subscription. Never
+upgrade the plan or buy AI Gateway credits; disable the integration if the free terms change.
+
+1. Create or use a Workers Free account and confirm its plan in the Cloudflare dashboard.
+2. Create an account-scoped Workers AI API token with only Workers AI inference permissions.
+3. Set the following server-only environment variables in your hosting dashboard, never in Git,
+   a frontend bundle, a PR comment or chat. Redeploy after setting them.
+
+```dotenv
+CLOUDFLARE_ACCOUNT_ID=<account-id>
+CLOUDFLARE_API_TOKEN=<scoped-token>
+CLOUDFLARE_FREE_ONLY=true
+APP_DEMO_LLM_PROVIDER=cloudflare
+APP_LLM_PROVIDER=deterministic
+APP_EMBEDDING_PROVIDER=deterministic
+APP_ENABLE_AWS_AGENTCORE=false
+APP_RERANKER=lexical
+```
+
+This configuration enables real model generation for the public **synthetic** demo only.
+The public demo never retrieves real tenant data and the UI displays the actual generation provider.
+To opt in to remote generation for authenticated workspaces as well, change
+`APP_LLM_PROVIDER=cloudflare` only after confirming your data-processing policy permits it.
+Query and document excerpts are redacted for recognized PII before transmission; redaction is
+not a guarantee that all confidential data is removed. Existing access control, evidence gates,
+citation validation and refusal rules remain in place. Citation validation does not independently
+prove every factual claim. Free-only mode rejects paid LLM, embedding and AgentCore settings.
+The existing deterministic embedding index and lexical reranker are retained; changing embedding
+models requires a separate index migration. Disable remote inference by setting both provider
+flags to `deterministic` and removing the token.
+
+CI uses mocked HTTP and never needs Cloudflare credentials.
+
+Official pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
