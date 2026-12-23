@@ -318,7 +318,7 @@ Details: [observability](docs/observability.md).
 | `GET` | `/health/live`, `/health/ready` | — | Liveness and readiness |
 | `GET` | `/metrics` | Authenticated in production | Prometheus metrics |
 
-`POST /v1/aws-agent/query` is an opt-in endpoint for the AgentCore integration. It returns `404` unless `ENABLE_AWS_AGENTCORE=true`.
+`POST /v1/aws-agent/query` is an opt-in endpoint for the AgentCore integration. It returns `404` unless `APP_ENABLE_AWS_AGENTCORE=true`. Configure the fixed runtime ARN with `APP_AGENTCORE_RUNTIME_ARN`. The legacy unprefixed names remain accepted; prefixed settings take precedence. AWS inference records audit events for successful, refused and failed requests without logging query text. Upload and reindex operations share the same per-user/workspace ingestion rate limit.
 
 ## Response contract
 
