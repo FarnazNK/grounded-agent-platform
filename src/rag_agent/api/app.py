@@ -562,11 +562,9 @@ def create_app(service: RAGService | None = None) -> FastAPI:
         svc: RAGService = Depends(get_service),
     ):
         """Opt-in, authenticated, workspace-authorized, read-only AWS inference."""
-        import os
-
         from rag_agent.aws_agentcore_client import AgentCoreTransportError, invoke_agentcore
 
-        if os.environ.get("ENABLE_AWS_AGENTCORE", "").lower() != "true":
+        if not settings.enable_aws_agentcore:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         request_id = request.state.request_id
         result = svc.query(
@@ -575,28 +573,45 @@ def create_app(service: RAGService | None = None) -> FastAPI:
             query=req.query,
             request_id=request_id,
         )
+        audit = {
+            "actor_id": user.id,
+            "workspace_id": req.workspace_id,
+            "client_ip": client_ip(request, settings.trusted_proxy_count),
+            "request_id": request_id,
+            "query_fp": fingerprint(req.query),
+        }
         if result.refusal or not result.chunks:
+            audit_event("aws_agent.query", outcome="denied", reason="insufficient_context", **audit)
             return {"answer": "Insufficient authorized reference context.", "sources": []}
         # Authorization is enforced inside svc.query, before retrieving tenant documents.
         # Never use result.answer as trusted context or pass caller-selected source text.
         snippets = []
+        sources: set[str] = set()
         remaining = 12000
         for chunk in result.chunks:
             source = str(chunk.source_name)[:180]
             body = str(chunk.content)
-            item = f"[source: {source}]\\n{body}\\n"
+            item = f"[source: {source}]\n{body}\n"
             if len(item) > remaining:
                 item = item[:remaining]
             if item:
                 snippets.append(item)
+                sources.add(chunk.source_name)
                 remaining -= len(item)
             if remaining <= 0:
                 break
         try:
-            answer = invoke_agentcore(prompt=req.query, context="\\n".join(snippets))
+            # Each snippet already ends in a newline; joining adds no unbudgeted characters.
+            answer = invoke_agentcore(
+                prompt=result.sanitized_query or req.query,
+                context="".join(snippets),
+                settings=settings,
+            )
         except AgentCoreTransportError:
+            audit_event("aws_agent.query", outcome="failure", sources=sorted(sources), **audit)
             return JSONResponse(status_code=503, content={"error": "agent_unavailable"})
+        audit_event("aws_agent.query", outcome="success", sources=sorted(sources), **audit)
         # No downstream tool permissions; links/citations require separate verification.
-        return {"answer": answer, "sources": sorted({c.source_name for c in result.chunks})}
+        return {"answer": answer, "sources": sorted(sources)}
 
     return app
