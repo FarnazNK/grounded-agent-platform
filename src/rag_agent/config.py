@@ -59,7 +59,19 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("APP_AGENTCORE_RUNTIME_ARN", "AGENTCORE_RUNTIME_ARN"),
     )
 
-    llm_provider: Literal["anthropic", "openai", "deterministic"] = "deterministic"
+    llm_provider: Literal["anthropic", "openai", "cloudflare", "deterministic"] = "deterministic"
+    cloudflare_free_only: bool = Field(
+        default=False, validation_alias=AliasChoices("APP_CLOUDFLARE_FREE_ONLY", "CLOUDFLARE_FREE_ONLY")
+    )
+    cloudflare_account_id: str = Field(
+        default="", validation_alias=AliasChoices("APP_CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID"),
+        repr=False,
+    )
+    cloudflare_api_token: str = Field(
+        default="", validation_alias=AliasChoices("APP_CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN"),
+        repr=False,
+    )
+    demo_llm_provider: Literal["deterministic", "cloudflare"] = "deterministic"
     llm_model: str = "deterministic-rag"
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_request_timeout_seconds: float = Field(default=20.0, gt=0.0, le=120.0)
@@ -150,8 +162,14 @@ class Settings(BaseSettings):
             len(self.audit_hmac_key) < 32 or len(set(self.audit_hmac_key)) < 10
         ):
             raise ValueError("APP_AUDIT_HMAC_KEY must be a random value of at least 32 characters")
-        if self.reranker == "llm" and self.llm_provider == "deterministic":
+        if self.reranker == "llm" and self.llm_provider in {"deterministic", "cloudflare"}:
             raise ValueError("APP_RERANKER=llm needs a remote APP_LLM_PROVIDER")
+        if self.llm_provider == "cloudflare":
+            from rag_agent.cloudflare_ai import MODEL
+
+            if self.llm_model not in {"deterministic-rag", MODEL}:
+                raise ValueError("Cloudflare free mode uses a fixed model")
+            self.llm_model = MODEL
         if self.llm_provider != "deterministic" and self.llm_model == "deterministic-rag":
             raise ValueError("set APP_LLM_MODEL when using a remote LLM provider")
         if (
