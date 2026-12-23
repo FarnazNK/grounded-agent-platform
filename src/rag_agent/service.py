@@ -418,7 +418,13 @@ class RAGService:
         )
         cached = self.retrieval_cache.get(cache_key)
         if cached is not None:
-            return cached.model_copy(update={"request_id": request_id, "cached": True})
+            return cached.model_copy(
+                update={
+                    "request_id": request_id,
+                    "cached": True,
+                    "sanitized_query": sanitized_query if sanitized_query != query else None,
+                }
+            )
 
         tracer = get_tracer()
         with (
