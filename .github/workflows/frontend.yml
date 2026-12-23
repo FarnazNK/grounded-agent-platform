@@ -19,10 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: npm install --no-audit --no-fund
-      - name: Resolve lockfile for maintenance branch
-        if: github.ref == 'refs/heads/fix/audit-security-demo-ux'
-        run: node -e 'const s=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<s.length;i+=3000) console.log("LOCK_CHUNK:"+s.slice(i,i+3000))'
+      - run: npm ci --no-audit --no-fund
       - run: npm audit --audit-level=moderate
       - run: npm test
       - run: npm run build
