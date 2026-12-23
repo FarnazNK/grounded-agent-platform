@@ -64,3 +64,10 @@
 .gate small{color:#8392a6;margin-left:4px}
 .answer-meta .linklike{font-size:11px}
 @media(max-width:850px){.perf-cards{grid-template-columns:1fr 1fr}.perf-row{grid-template-columns:1.6fr 1fr 1fr}.perf-row span:nth-child(n+4){display:none}.gates-table .perf-row,.misses-table .perf-row{grid-template-columns:1.6fr 1fr}.gates-table .perf-row span:nth-child(n+3),.misses-table .perf-row span:nth-child(n+3){display:none}}
+
+/* Local previews remain visible on narrow screens and render as plain text. */
+.local-doc-controls{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:8px}
+.local-doc-preview{max-width:100%;min-width:0}
+.local-doc-preview summary{cursor:pointer;color:#3567a1}
+.local-doc-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font:inherit;margin:8px 0;background:#f4f7fb;padding:10px;border-radius:6px}
+.answer-line{scroll-margin-top:16px}

@@ -11,7 +11,7 @@ A React/Vite/TypeScript front end that shows how Grounded Agent Platform answers
 - Shows the full workflow for every question: input guardrails, workspace scoping, dense and lexical search, weighted reciprocal-rank fusion, a grounding check, answer generation, citation validation and PII redaction, each with its timing and the backend module it mirrors.
 - The pipeline is a browser port of the backend's deterministic CI mode (`src/rag_agent/`): the same injection and PII patterns, the same fusion formula and weights, and a hashed-token embedding.
 - A "How it works" page lays out the RAG pipeline, the local developer agent and the CI quality gates.
-- Visitors can add their own `.txt` or `.md` file (up to 200 KB). It is read in the browser and never uploaded.
+- Visitors can add their own `.txt` or `.md` file (up to 200 KB). Empty or whitespace-only files are rejected. Local files can be previewed (plain text, first 2,000 characters) or removed; removal clears chat history to remove prior excerpts. Files are read in the browser and never uploaded.
 
 ## Safety
 
@@ -27,6 +27,8 @@ npm install
 npm run dev     # http://localhost:5173
 npm run build
 ```
+
+The Vite development server proxies `/api/demo/` to the deployed Python API, just like the Vercel rewrite. To use a locally running backend instead, launch Vite with `DEMO_API_TARGET=http://127.0.0.1:8000 npm run dev`. Only the fixed public scenario IDs are sent. Live excerpts label cited source documents separately from retrieved-only documents.
 
 ## Deploy
 

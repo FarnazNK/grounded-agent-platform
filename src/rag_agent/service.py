@@ -292,6 +292,7 @@ class RAGService:
         document = self.store.get_document(document_id, workspace_id)
         if not document or document.status == DocumentStatus.deleted:
             raise DocumentNotFoundError(document_id)
+        self.rate_limiter.check(f"{user_id}:{workspace_id}:ingest")
         job = self.store.create_ingestion_job(
             IngestionJobRecord(
                 workspace_id=workspace_id,
@@ -417,7 +418,13 @@ class RAGService:
         )
         cached = self.retrieval_cache.get(cache_key)
         if cached is not None:
-            return cached.model_copy(update={"request_id": request_id, "cached": True})
+            return cached.model_copy(
+                update={
+                    "request_id": request_id,
+                    "cached": True,
+                    "sanitized_query": sanitized_query if sanitized_query != query else None,
+                }
+            )
 
         tracer = get_tracer()
         with (
@@ -481,7 +488,7 @@ class RAGService:
                     "query_refused_insufficient_evidence",
                     request_id=request_id,
                     coverage=round(evidence.coverage, 3),
-                    missing_terms=evidence.missing_terms,
+                    missing_term_count=len(evidence.missing_terms),
                 )
                 tracer.score("evidence_coverage", evidence.coverage)
                 return QueryResult(

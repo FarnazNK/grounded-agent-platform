@@ -33,8 +33,11 @@ export default function LiveDemo() {
         credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20000),
       });
       if (!response.ok) throw new Error(`API returned HTTP ${response.status}`);
+      if (!response.headers.get("content-type")?.includes("application/json")) {
+        throw new Error("Expected JSON from the Live API; check the API proxy");
+      }
       const data = await response.json();
-      if (!data.result || typeof data.result.answer !== "string" || !Array.isArray(data.result.chunks)) {
+      if (!data.result || typeof data.result.answer !== "string" || !Array.isArray(data.result.chunks) || !Array.isArray(data.result.citations) || !data.result.citations.every((citation: unknown) => typeof citation === "string")) {
         throw new Error("Unexpected API response");
       }
       setResult(data.result);
@@ -69,7 +72,11 @@ export default function LiveDemo() {
       </div>
       <p className="perf-footnote">Request ID: <code>{result.request_id}</code> · Citation validity is not a semantic entailment check.</p>
       <details className="sources" open><summary>Backend source excerpts ({result.chunks.length})</summary>
-        {result.chunks.map(c => <div className="source-card" key={c.chunk_id}><strong>{c.source_name}</strong><p>{c.content}</p></div>)}
+        <p className="perf-footnote">Citations identify source documents. Each synthetic demo document has one chunk.</p>
+        {result.chunks.map(c => {
+          const cited = !result.refusal && result.grounded && result.citations.includes(c.source_name);
+          return <div className="source-card" key={c.chunk_id}><strong>{c.source_name}</strong>{" "}<span className={cited ? "pill ready" : "pill"}>{cited ? "Cited source" : "Retrieved only"}</span><p>{c.content}</p></div>;
+        })}
       </details>
     </article>}
   </section>;

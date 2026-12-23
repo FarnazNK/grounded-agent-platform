@@ -99,3 +99,23 @@ def test_instruction_disclosure_requests_are_blocked(query):
 )
 def test_ordinary_policy_questions_are_not_blocked(query):
     assert PromptInjectionDetector()(query).action != GuardrailAction.BLOCK
+
+
+def test_refusal_logs_do_not_include_query_terms(monkeypatch):
+    from rag_agent import service
+
+    events = []
+    monkeypatch.setattr(
+        service.log, "info", lambda event, **details: events.append((event, details))
+    )
+    result = query_with(
+        "This answer must never be generated [source: pto.md].",
+        query="What is the weather in secretcanary tomorrow?",
+    )
+    assert result.refusal
+    refusal_events = [
+        details for event, details in events if event == "query_refused_insufficient_evidence"
+    ]
+    assert refusal_events and refusal_events[0]["missing_term_count"] > 0
+    assert "missing_terms" not in refusal_events[0]
+    assert "secretcanary" not in str(refusal_events)

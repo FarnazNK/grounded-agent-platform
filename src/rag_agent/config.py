@@ -49,6 +49,16 @@ class Settings(BaseSettings):
     # someone who can edit the log but does not hold the key cannot forge a consistent chain.
     audit_hmac_key: str | None = Field(default=None, repr=False)
 
+    # Legacy aliases keep existing AgentCore deployments working during migration.
+    enable_aws_agentcore: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("APP_ENABLE_AWS_AGENTCORE", "ENABLE_AWS_AGENTCORE"),
+    )
+    agentcore_runtime_arn: str = Field(
+        default="",
+        validation_alias=AliasChoices("APP_AGENTCORE_RUNTIME_ARN", "AGENTCORE_RUNTIME_ARN"),
+    )
+
     llm_provider: Literal["anthropic", "openai", "deterministic"] = "deterministic"
     llm_model: str = "deterministic-rag"
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Performance from "./Performance";
 import LiveDemo from "./LiveDemo";
 import report from "./performance.json";
@@ -103,6 +103,17 @@ export default function App() {
   const [page, setPage] = useState<Page>("ask");
   const [error, setError] = useState("");
   const uploadRef = useRef<HTMLInputElement>(null);
+  const latestAnswerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [page]);
+
+  useLayoutEffect(() => {
+    if (history.length) {
+      latestAnswerRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  }, [history.length]);
 
   function send(q: string) {
     q = q.trim();
@@ -118,8 +129,20 @@ export default function App() {
     if (!file) return;
     if (!/\.(txt|md)$/i.test(file.name)) { setError("The demo reads .txt and .md files only."); return; }
     if (file.size > MAX_UPLOAD_BYTES) { setError("Please choose a file under 200 KB."); return; }
-    const text = await file.text();
-    setDocuments(existing => [{ id: `local-${Date.now()}`, source_name: safeSourceName(file.name), status: "local", file_size: file.size, updated_at: new Date().toISOString(), text }, ...existing]);
+    try {
+      const text = await file.text();
+      if (!text.trim()) { setError("This file is empty. Choose a file with readable text."); return; }
+      setDocuments(existing => [{ id: `local-${crypto.randomUUID()}`, source_name: safeSourceName(file.name), status: "local", file_size: file.size, updated_at: new Date().toISOString(), text }, ...existing]);
+    } catch {
+      setError("This file could not be read. Please try again.");
+    }
+  }
+
+  function removeLocalFile(id: string) {
+    setDocuments(existing => existing.filter(d => d.id !== id || d.status !== "local"));
+    // Old answers can contain excerpts from the removed file.
+    setHistory([]);
+    setError("");
   }
 
   const title = { ask: "Ask documents", how: "How it works", documents: "Document library", performance: "Performance", live: "Live API demo" }[page];
@@ -160,7 +183,7 @@ export default function App() {
                 </div>
               </div> : history.map((entry, index) => <article key={index} className="exchange">
                 <div className="question-line"><span className="question-icon">You</span><p>{entry.question}</p></div>
-                <div className="answer-line"><span className="answer-icon">✳</span><div className="answer-body">
+                <div className="answer-line" ref={index === history.length - 1 ? latestAnswerRef : undefined}><span className="answer-icon">✳</span><div className="answer-body">
                   <div className={"answer-text" + (entry.result.refusal ? " refused" : "")}>{entry.result.answer}</div>
                   <div className="answer-meta">
                     <span>{entry.result.blocked ? "Blocked by guardrails" : entry.result.refusal ? "Refused — no supporting source" : "Cited excerpt · lexical evidence"}</span>
@@ -186,7 +209,7 @@ export default function App() {
         ) : page === "live" ? <LiveDemo /> : page === "how" ? <HowItWorks onOpenPerformance={() => setPage("performance")} /> : page === "performance" ? <Performance /> : (
           <section className="documents-area">
             <div className="page-heading">
-              <div><span className="eyebrow">KNOWLEDGE BASE</span><h1>Document library</h1><p>Sample documents for this demo. Add your own .txt or .md file to ask questions about it; it stays in your browser and is gone when you leave.</p></div>
+              <div><span className="eyebrow">KNOWLEDGE BASE</span><h1>Document library</h1><p>Sample documents for this demo. Add your own .txt or .md file to ask questions about it; it stays in your browser and is gone when you leave. Removing a local file also clears chat history to remove its excerpts.</p></div>
               <div className="actions">
                 <button className="primary" onClick={() => uploadRef.current?.click()}>＋ Add a file</button>
                 <input ref={uploadRef} hidden type="file" accept=".txt,.md" onChange={e => addLocalFile(e.target.files?.[0])} />
@@ -196,7 +219,12 @@ export default function App() {
             <div className="documents-table">
               <div className="table-header"><span>DOCUMENT</span><span>STATUS</span><span>SIZE</span><span>SOURCE</span></div>
               {documents.map(d => <div className="doc-row" key={d.id}>
-                <span className="doc-name"><span className="doc-icon">▤</span><span><strong>{d.source_name}</strong></span></span>
+                <span className="doc-name"><span className="doc-icon">▤</span><span><strong>{d.source_name}</strong>
+                  {d.status === "local" && <div className="local-doc-controls">
+                    <details className="local-doc-preview"><summary>Preview</summary><pre>{d.text.slice(0, 2000)}{d.text.length > 2000 ? "\n… (preview limited to 2,000 characters)" : ""}</pre></details>
+                    <button type="button" className="linklike" aria-label={`Remove ${d.source_name}`} onClick={() => removeLocalFile(d.id)}>Remove</button>
+                  </div>}
+                </span></span>
                 <span><span className={"pill " + (d.status === "ready" ? "ready" : "processing")}>{d.status === "ready" ? "indexed" : "your file"}</span></span>
                 <span>{(d.file_size / 1024).toFixed(1)} KB</span>
                 <span>{d.status === "ready" ? "Sample" : "This browser only"}</span>

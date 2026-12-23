@@ -327,3 +327,105 @@ def test_uploads_are_rate_limited(seeded_app) -> None:
     service.ingest_document(filename="a.md", data=b"first document body text", **upload)
     with pytest.raises(RateLimitExceededError):
         service.ingest_document(filename="b.md", data=b"second document body text", **upload)
+
+
+def test_reindex_shares_upload_rate_limit_before_embedding(seeded_app, monkeypatch) -> None:
+    service = seeded_app.service
+    service.rate_limiter = InMemoryRateLimiter(1)
+    document, _ = service.ingest_document(
+        user_id=seeded_app.alice_id,
+        workspace_id=seeded_app.alice_workspace_id,
+        filename="reindex.md",
+        content_type="text/markdown",
+        data=b"New document to test reindexing.",
+    )
+
+    def unexpected_embedding(*args, **kwargs):
+        pytest.fail("Rate-limited reindex must not call embeddings")
+
+    monkeypatch.setattr(service.embeddings, "embed_documents", unexpected_embedding)
+    with pytest.raises(RateLimitExceededError):
+        service.reindex_document(
+            user_id=seeded_app.alice_id,
+            workspace_id=seeded_app.alice_workspace_id,
+            document_id=document.id,
+        )
+
+
+def test_agentcore_settings_prefer_prefixed_variables(monkeypatch) -> None:
+    monkeypatch.setenv("ENABLE_AWS_AGENTCORE", "true")
+    monkeypatch.setenv("APP_ENABLE_AWS_AGENTCORE", "false")
+    monkeypatch.setenv("AGENTCORE_RUNTIME_ARN", "legacy")
+    monkeypatch.setenv("APP_AGENTCORE_RUNTIME_ARN", "preferred")
+    settings = Settings(app_env="test")
+    assert not settings.enable_aws_agentcore
+    assert settings.agentcore_runtime_arn == "preferred"
+
+
+@pytest.mark.parametrize(
+    "mode, status, outcome",
+    [
+        ("success", 200, "success"),
+        ("failure", 503, "failure"),
+        ("refusal", 200, "denied"),
+    ],
+)
+def test_aws_query_is_audited_without_query_text(
+    client, seeded_app, caplog, monkeypatch, mode, status, outcome
+) -> None:
+    from rag_agent import aws_agentcore_client
+
+    seeded_app.service.settings.enable_aws_agentcore = True
+    calls = []
+
+    def invoke(**kwargs):
+        calls.append(kwargs)
+        if mode == "failure":
+            raise aws_agentcore_client.AgentCoreTransportError("unavailable")
+        return "synthetic answer"
+
+    monkeypatch.setattr(aws_agentcore_client, "invoke_agentcore", invoke)
+    query = (
+        "What is the weather in Tokyo tomorrow?"
+        if mode == "refusal"
+        else "How many vacation days does the Alpha PTO policy allow?"
+    )
+    with caplog.at_level(logging.INFO, logger="rag_agent.audit"):
+        response = client.post(
+            "/v1/aws-agent/query",
+            headers=auth_header(seeded_app.alice_id, seeded_app.service.settings),
+            json={"workspace_id": seeded_app.alice_workspace_id, "query": query},
+        )
+    assert response.status_code == status
+    events = [event for event in _audit_records(caplog) if event["action"] == "aws_agent.query"]
+    assert len(events) == 1
+    assert events[0]["outcome"] == outcome
+    assert events[0]["actor_id"] == seeded_app.alice_id
+    assert events[0]["details"]["query_fp"]
+    assert query not in json.dumps(events)
+    if mode == "refusal":
+        assert not calls
+    else:
+        assert len(calls) == 1
+        context = calls[0]["context"]
+        assert "[source: alpha_policy.md]\n" in context
+        assert "\\n" not in context
+        assert len(context) <= 12000
+        assert events[0]["details"]["sources"] == ["alpha_policy.md"]
+
+
+def test_aws_query_cannot_access_other_workspace(client, seeded_app, monkeypatch) -> None:
+    from rag_agent import aws_agentcore_client
+
+    seeded_app.service.settings.enable_aws_agentcore = True
+
+    def unexpected_invocation(**kwargs):
+        pytest.fail("Unauthorized request must not invoke AWS")
+
+    monkeypatch.setattr(aws_agentcore_client, "invoke_agentcore", unexpected_invocation)
+    response = client.post(
+        "/v1/aws-agent/query",
+        headers=auth_header(seeded_app.alice_id, seeded_app.service.settings),
+        json={"workspace_id": seeded_app.bob_workspace_id, "query": "What is the PTO policy?"},
+    )
+    assert response.status_code == 403
