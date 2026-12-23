@@ -362,11 +362,14 @@ def test_agentcore_settings_prefer_prefixed_variables(monkeypatch) -> None:
     assert settings.agentcore_runtime_arn == "preferred"
 
 
-@pytest.mark.parametrize("mode, status, outcome", [
-    ("success", 200, "success"),
-    ("failure", 503, "failure"),
-    ("refusal", 200, "denied"),
-])
+@pytest.mark.parametrize(
+    "mode, status, outcome",
+    [
+        ("success", 200, "success"),
+        ("failure", 503, "failure"),
+        ("refusal", 200, "denied"),
+    ],
+)
 def test_aws_query_is_audited_without_query_text(
     client, seeded_app, caplog, monkeypatch, mode, status, outcome
 ) -> None:
