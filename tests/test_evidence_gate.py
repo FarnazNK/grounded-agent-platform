@@ -105,7 +105,9 @@ def test_refusal_logs_do_not_include_query_terms(monkeypatch):
     from rag_agent import service
 
     events = []
-    monkeypatch.setattr(service.log, "info", lambda event, **details: events.append((event, details)))
+    monkeypatch.setattr(
+        service.log, "info", lambda event, **details: events.append((event, details))
+    )
     result = query_with(
         "This answer must never be generated [source: pto.md].",
         query="What is the weather in secretcanary tomorrow?",
