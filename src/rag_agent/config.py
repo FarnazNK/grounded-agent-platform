@@ -64,11 +64,13 @@ class Settings(BaseSettings):
         default=False, validation_alias=AliasChoices("APP_CLOUDFLARE_FREE_ONLY", "CLOUDFLARE_FREE_ONLY")
     )
     cloudflare_account_id: str = Field(
-        default="", validation_alias=AliasChoices("APP_CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID"),
+        default="",
+        validation_alias=AliasChoices("APP_CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID"),
         repr=False,
     )
     cloudflare_api_token: str = Field(
-        default="", validation_alias=AliasChoices("APP_CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN"),
+        default="",
+        validation_alias=AliasChoices("APP_CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN"),
         repr=False,
     )
     demo_llm_provider: Literal["deterministic", "cloudflare"] = "deterministic"
@@ -162,6 +164,12 @@ class Settings(BaseSettings):
             len(self.audit_hmac_key) < 32 or len(set(self.audit_hmac_key)) < 10
         ):
             raise ValueError("APP_AUDIT_HMAC_KEY must be a random value of at least 32 characters")
+        if self.cloudflare_free_only and (
+            self.llm_provider in {"anthropic", "openai"}
+            or self.embedding_provider != "deterministic"
+            or self.enable_aws_agentcore
+        ):
+            raise ValueError("Free-only mode forbids paid model, embedding and AgentCore providers")
         if self.reranker == "llm" and self.llm_provider in {"deterministic", "cloudflare"}:
             raise ValueError("APP_RERANKER=llm needs a remote APP_LLM_PROVIDER")
         if self.llm_provider == "cloudflare":
