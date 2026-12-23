@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import json
-import os
 import uuid
+
+from rag_agent.config import Settings
 
 
 class AgentCoreTransportError(RuntimeError):
     pass
 
 
-def invoke_agentcore(*, prompt: str, context: str) -> str:
-    arn = os.getenv("AGENTCORE_RUNTIME_ARN", "")
+def invoke_agentcore(*, prompt: str, context: str, settings: Settings | None = None) -> str:
+    arn = (settings or Settings()).agentcore_runtime_arn
     if not arn.startswith("arn:aws:bedrock-agentcore:"):
         raise AgentCoreTransportError("AgentCore is not configured")
     if not prompt or len(prompt) > 4000 or len(context) > 12000:
