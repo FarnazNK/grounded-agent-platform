@@ -1,0 +1,143 @@
+"""No network or API credentials are required for Workers AI regression tests."""
+
+import json
+
+import httpx
+import pytest
+
+from rag_agent import cloudflare_ai
+from rag_agent.config import Settings
+from rag_agent.demo import DemoScenario, run_public_demo
+from rag_agent.llm import CloudflareLLMProvider, build_llm_provider
+from rag_agent.schemas import RetrievedChunk
+
+
+def config(**overrides):
+    return Settings(
+        _env_file=None,
+        **{
+            "llm_provider": "cloudflare",
+            "demo_llm_provider": "cloudflare",
+            "cloudflare_free_only": True,
+            "cloudflare_account_id": "a" * 32,
+            "cloudflare_api_token": "test-token",
+            **overrides,
+        },
+    )
+
+
+def transport(monkeypatch, handler):
+    original = httpx.Client
+    monkeypatch.setattr(
+        cloudflare_ai.httpx,
+        "Client",
+        lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs),
+    )
+
+
+def test_public_demo_cloudflare_with_redacted_context(monkeypatch):
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        body = json.loads(request.content)
+        assert request.url.host == "api.cloudflare.com"
+        assert body["model"] == cloudflare_ai.MODEL
+        assert body["max_tokens"] == cloudflare_ai.MAX_OUTPUT_TOKENS
+        assert "support@example.com" not in str(body)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": (
+                                "The support team can be contacted at [REDACTED_EMAIL]. "
+                                "[source: support.md]"
+                            )
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 35, "completion_tokens": 15},
+            },
+        )
+
+    transport(monkeypatch, handle)
+    result = run_public_demo(DemoScenario.privacy, "test", config())
+    assert result.generation_provider == "cloudflare"
+    assert result.grounded
+    assert "support.md" in result.citations
+    assert "support@example.com" not in result.answer
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("status", [401, 429, 503])
+def test_provider_errors_fall_back_without_retry(monkeypatch, status):
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(status)
+
+    transport(monkeypatch, handle)
+    result = run_public_demo(DemoScenario.policy, "test", config())
+    assert result.generation_provider == "deterministic"
+    assert result.grounded
+    assert "275" in result.answer
+    assert len(calls) == 1
+
+
+def test_no_free_acknowledgement_means_no_request(monkeypatch):
+    transport(monkeypatch, lambda _: pytest.fail("Unexpected HTTP request"))
+    result = run_public_demo(
+        DemoScenario.policy, "test", config(cloudflare_free_only=False)
+    )
+    assert result.generation_provider == "deterministic"
+
+
+def test_invalid_citation_falls_back(monkeypatch):
+    transport(
+        monkeypatch,
+        lambda _: httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": "Fake answer. [source: invented.md]"},
+                    }
+                ]
+            },
+        ),
+    )
+    result = run_public_demo(DemoScenario.policy, "test", config())
+    assert result.generation_provider == "deterministic"
+    assert "invented.md" not in result.answer
+
+
+@pytest.mark.parametrize("scenario", [DemoScenario.unsupported, DemoScenario.injection])
+def test_refusals_do_not_consume_model_quota(monkeypatch, scenario):
+    transport(monkeypatch, lambda _: pytest.fail("Unexpected HTTP request"))
+    result = run_public_demo(scenario, "test", config())
+    assert result.refusal
+    assert result.generation_provider is None
+
+
+def test_core_provider_uses_fixed_model_and_redacts_query(monkeypatch):
+    provider = build_llm_provider(config())
+    assert isinstance(provider, CloudflareLLMProvider)
+    transport(monkeypatch, lambda _: httpx.Response(429))
+    result = provider.answer_question(
+        "Contact someone@example.com?",
+        [
+            RetrievedChunk(
+                chunk_id="c",
+                document_id="d",
+                source_name="safe.md",
+                content="Safe content.",
+                fused_score=1,
+            )
+        ],
+    )
+    assert result.provider == "deterministic"
