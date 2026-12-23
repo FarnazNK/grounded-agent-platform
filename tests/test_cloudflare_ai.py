@@ -90,9 +90,7 @@ def test_provider_errors_fall_back_without_retry(monkeypatch, status):
 
 def test_no_free_acknowledgement_means_no_request(monkeypatch):
     transport(monkeypatch, lambda _: pytest.fail("Unexpected HTTP request"))
-    result = run_public_demo(
-        DemoScenario.policy, "test", config(cloudflare_free_only=False)
-    )
+    result = run_public_demo(DemoScenario.policy, "test", config(cloudflare_free_only=False))
     assert result.generation_provider == "deterministic"
 
 
@@ -122,6 +120,19 @@ def test_refusals_do_not_consume_model_quota(monkeypatch, scenario):
     result = run_public_demo(scenario, "test", config())
     assert result.refusal
     assert result.generation_provider is None
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"llm_provider": "openai"},
+        {"embedding_provider": "openai"},
+        {"enable_aws_agentcore": True},
+    ],
+)
+def test_free_mode_rejects_paid_providers(override):
+    with pytest.raises(ValueError, match="Free-only mode"):
+        config(**override)
 
 
 def test_core_provider_uses_fixed_model_and_redacts_query(monkeypatch):
