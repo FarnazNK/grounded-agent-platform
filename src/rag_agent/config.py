@@ -61,7 +61,8 @@ class Settings(BaseSettings):
 
     llm_provider: Literal["anthropic", "openai", "cloudflare", "deterministic"] = "deterministic"
     cloudflare_free_only: bool = Field(
-        default=False, validation_alias=AliasChoices("APP_CLOUDFLARE_FREE_ONLY", "CLOUDFLARE_FREE_ONLY")
+        default=False,
+        validation_alias=AliasChoices("APP_CLOUDFLARE_FREE_ONLY", "CLOUDFLARE_FREE_ONLY"),
     )
     cloudflare_account_id: str = Field(
         default="",
