@@ -1,6 +1,6 @@
 {
-  "measured_on": "2026-12-23",
-  "source_commit": "9ad76be",
+  "measured_on": "2026-12-24",
+  "source_commit": "8c2b1ac",
   "config": {
     "llm": "deterministic-rag",
     "embeddings": "deterministic-embedding",
@@ -232,9 +232,9 @@
   ],
   "latency": {
     "requests": 50,
-    "p50_ms": 5.9,
-    "p95_ms": 6.7,
-    "p99_ms": 6.8,
+    "p50_ms": 6.7,
+    "p95_ms": 12,
+    "p99_ms": 12.5,
     "failures": 0,
     "cache": "cleared_before_each_measured_request"
   }
