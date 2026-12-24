@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from enum import StrEnum
 from functools import lru_cache
 
@@ -10,6 +11,8 @@ from rag_agent.llm import CloudflareLLMProvider
 from rag_agent.schemas import MembershipRole, QueryResult
 from rag_agent.service import RAGService
 from rag_agent.store import InMemoryRAGStore
+
+logger = logging.getLogger(__name__)
 
 
 class DemoScenario(StrEnum):
@@ -72,6 +75,7 @@ def run_public_demo(
     scenario: DemoScenario, request_id: str, settings: Settings | None = None
 ) -> QueryResult:
     if settings is not None and settings.demo_llm_provider == "cloudflare":
+        logger.info("Public demo generation configured: cloudflare")
         service, user_id, workspace_id = _build_demo_service(settings)
     else:
         service, user_id, workspace_id = _demo_service()
