@@ -38,13 +38,23 @@ def chat(
 ) -> ChatResult:
     """Make at most one fixed-model request; never send credentials to another host."""
     token = token.strip()
+    # Copying the authorization value from a REST example may include a Bearer prefix.
+    if token.lower() == "bearer":
+        token = ""
+    elif token.lower().startswith("bearer "):
+        token = token[7:].strip()
     account_id = account_id.strip()
-    if (
-        not free_only
-        or not re.fullmatch(r"[a-fA-F0-9]{32}", account_id)
-        or not re.fullmatch(r"[A-Za-z0-9_-]+", token)
-        or len(system) + len(user) > MAX_INPUT_CHARS
-    ):
+    reason = None
+    if not free_only:
+        reason = "free_only_not_enabled"
+    elif not re.fullmatch(r"[a-fA-F0-9]{32}", account_id):
+        reason = "invalid_account_id"
+    elif not re.fullmatch(r"[A-Za-z0-9_-]+", token):
+        reason = "missing_or_malformed_token"
+    elif len(system) + len(user) > MAX_INPUT_CHARS:
+        reason = "input_budget_exceeded"
+    if reason is not None:
+        logger.warning("Workers AI request skipped: reason=%s", reason)
         raise WorkersAIUnavailable("Workers AI is disabled or input exceeds the budget.")
     url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
     start = time.perf_counter()
@@ -83,4 +93,5 @@ def chat(
         logger.warning("Workers AI unavailable: type=%s status=%s", type(exc).__name__, status)
         # Do not log provider response bodies, headers, prompts or account IDs.
         raise WorkersAIUnavailable("Workers AI request unavailable.") from exc
+    logger.info("Workers AI response received: status=200")
     return ChatResult(text, prompt_tokens, completion_tokens, (time.perf_counter() - start) * 1000)

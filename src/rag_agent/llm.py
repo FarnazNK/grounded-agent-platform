@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -9,6 +10,8 @@ from rag_agent.config import Settings, get_settings
 from rag_agent.errors import MalformedLLMOutputError, ProviderRateLimitError, ProviderTimeoutError
 from rag_agent.schemas import RetrievedChunk, UsageInfo
 from rag_agent.tracing import get_tracer
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -164,6 +167,7 @@ class CloudflareLLMProvider:
         from rag_agent.guardrails.output_filters import PIILeakDetector, SourceCitationChecker
 
         if not chunks:
+            logger.info("Workers AI generation skipped: no evidence")
             return self.fallback.answer_question(query, chunks)
         redact = PIILeakDetector()
 
@@ -173,6 +177,7 @@ class CloudflareLLMProvider:
 
         # Do not send original document identifiers if redaction would change them.
         if any(safe(chunk.source_name) != chunk.source_name for chunk in chunks):
+            logger.warning("Workers AI generation skipped: source redaction required")
             return self.fallback.answer_question(query, chunks)
         context = "\n\n".join(
             f"Source: {chunk.source_name}\nChunk: {safe(chunk.content)}" for chunk in chunks
@@ -197,6 +202,7 @@ class CloudflareLLMProvider:
             require_citation=True,
         )
         if checker(result.text).action != GuardrailAction.ALLOW:
+            logger.warning("Workers AI response rejected: citation check")
             return self.fallback.answer_question(query, chunks)
         return LLMResult(
             text=safe(result.text),
