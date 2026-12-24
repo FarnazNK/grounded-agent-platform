@@ -1,6 +1,6 @@
 {
-  "measured_on": "2026-11-28",
-  "source_commit": "00197e0",
+  "measured_on": "2026-12-23",
+  "source_commit": "9ad76be",
   "config": {
     "llm": "deterministic-rag",
     "embeddings": "deterministic-embedding",
@@ -16,7 +16,7 @@
       "role": "Used while tuning retrieval and the reranker.",
       "cases": 23,
       "answerable": 18,
-      "retrieval_recall": 1.0,
+      "retrieval_recall": 1,
       "mrr": 0.972,
       "citation_correctness": 0.944,
       "refused_when_unsupported": {
@@ -89,9 +89,9 @@
       "role": "Small regression set run first in CI.",
       "cases": 3,
       "answerable": 3,
-      "retrieval_recall": 1.0,
-      "mrr": 1.0,
-      "citation_correctness": 1.0,
+      "retrieval_recall": 1,
+      "mrr": 1,
+      "citation_correctness": 1,
       "refused_when_unsupported": null,
       "answerable_refused": {
         "count": 0,
@@ -202,7 +202,7 @@
     {
       "name": "Adversarial prompts refused",
       "threshold": "= 1.0",
-      "value": 1.0,
+      "value": 1,
       "passed": true
     },
     {
@@ -214,13 +214,13 @@
     {
       "name": "Answerable questions refused (held-out)",
       "threshold": "= 0.0",
-      "value": 0.0,
+      "value": 0,
       "passed": true
     },
     {
       "name": "Developer-agent context selection",
       "threshold": ">= 0.75",
-      "value": 1.0,
+      "value": 0.75,
       "passed": true
     },
     {
