@@ -39,7 +39,9 @@ def chat(
     """Make at most one fixed-model request; never send credentials to another host."""
     token = token.strip()
     # Copying the authorization value from a REST example may include a Bearer prefix.
-    if token.lower().startswith("bearer "):
+    if token.lower() == "bearer":
+        token = ""
+    elif token.lower().startswith("bearer "):
         token = token[7:].strip()
     account_id = account_id.strip()
     reason = None
