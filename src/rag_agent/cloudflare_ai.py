@@ -37,10 +37,12 @@ def chat(
     timeout: float = 15.0,
 ) -> ChatResult:
     """Make at most one fixed-model request; never send credentials to another host."""
+    token = token.strip()
+    account_id = account_id.strip()
     if (
         not free_only
         or not re.fullmatch(r"[a-fA-F0-9]{32}", account_id)
-        or not token.strip()
+        or not re.fullmatch(r"[A-Za-z0-9_-]+", token)
         or len(system) + len(user) > MAX_INPUT_CHARS
     ):
         raise WorkersAIUnavailable("Workers AI is disabled or input exceeds the budget.")
