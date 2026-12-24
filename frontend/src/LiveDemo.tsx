@@ -11,6 +11,7 @@ type Result = {
   request_id: string;
   answer: string;
   refusal: boolean;
+  generation_provider?: string | null;
   grounded: boolean;
   citations: string[];
   chunks: { chunk_id: string; source_name: string; content: string }[];
@@ -52,7 +53,7 @@ export default function LiveDemo() {
     <div className="page-heading"><div>
       <span className="eyebrow">REAL BACKEND · BOUNDED PUBLIC EXAMPLES</span>
       <h1>Live Python API demonstration</h1>
-      <p>These four requests run the deployed FastAPI and Python RAG service with an isolated synthetic in-memory corpus and deterministic providers. No customer data, PostgreSQL access, paid model calls or visitor uploads. The offline demo remains available for your own files.</p>
+      <p>These four requests run the deployed FastAPI and Python RAG service with an isolated synthetic in-memory corpus and either Workers AI (when enabled) or deterministic generation. No customer data, PostgreSQL access or visitor uploads. The offline demo remains available for your own files.</p>
       <p><a href="https://grounded-agent-api.vercel.app/docs" target="_blank" rel="noreferrer">OpenAPI reference ↗</a></p>
     </div></div>
     <div className="suggestions">{SCENARIOS.map(s =>
@@ -68,6 +69,7 @@ export default function LiveDemo() {
         <span>Backend latency: {result.latency.total_ms.toFixed(1)} ms</span>
         <span>Retrieval: {result.latency.retrieval_ms.toFixed(1)} ms</span>
         <span>Generation: {result.latency.llm_ms.toFixed(1)} ms</span>
+        <span>Provider: {result.refusal ? "No model call" : result.generation_provider === "cloudflare" ? "Cloudflare Workers AI" : "Deterministic"}</span>
         <span>{result.cached ? "Cache hit" : "Uncached"}</span>
       </div>
       <p className="perf-footnote">Request ID: <code>{result.request_id}</code> · Citation validity is not a semantic entailment check.</p>

@@ -542,6 +542,7 @@ class RAGService:
                 rerank_ms=retrieval_metrics["rerank_ms"],
             ),
             cached=False,
+            generation_provider=llm_result.provider,
             grounded=grounding_issue is None and (bool(citations) or not chunks),
             grounding_issue=grounding_issue,
             sanitized_query=sanitized_query if sanitized_query != query else None,

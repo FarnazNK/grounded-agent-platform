@@ -67,6 +67,7 @@ class QueryResult(BaseModel):
     usage: UsageInfo = Field(default_factory=UsageInfo)
     latency: LatencyBreakdown = Field(default_factory=LatencyBreakdown)
     cached: bool = False
+    generation_provider: str | None = None
     grounded: bool = True
     # Why grounded is False: "missing_citation" or "invalid_citation".
     grounding_issue: Literal["missing_citation", "invalid_citation"] | None = None

@@ -1,4 +1,4 @@
-"""Bounded, public examples exercising the Python pipeline without tenant data or paid calls."""
+"""Bounded public examples using isolated synthetic data and optional Workers AI."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from enum import StrEnum
 from functools import lru_cache
 
 from rag_agent.config import Settings
+from rag_agent.llm import CloudflareLLMProvider
 from rag_agent.schemas import MembershipRole, QueryResult
 from rag_agent.service import RAGService
 from rag_agent.store import InMemoryRAGStore
@@ -31,10 +32,8 @@ DOCUMENTS = {
 }
 
 
-@lru_cache(maxsize=1)
-def _demo_service() -> tuple[RAGService, str, str]:
-    # Use code defaults rather than deployment env: never use remote providers,
-    # Redis, production workspace credentials or a production database.
+def _build_demo_service(config: Settings | None = None) -> tuple[RAGService, str, str]:
+    # Never use tenant data, production databases, Redis or paid providers.
     settings = Settings.model_construct(
         app_env="test",
         llm_provider="deterministic",
@@ -47,7 +46,12 @@ def _demo_service() -> tuple[RAGService, str, str]:
     organization = store.create_organization("public-demo", "Public examples")
     workspace = store.create_workspace(organization.id, "examples", "Synthetic examples")
     store.add_membership(user.id, organization.id, workspace.id, MembershipRole.admin)
-    service = RAGService(store, settings=settings)
+    provider = (
+        CloudflareLLMProvider(config)
+        if config is not None and config.demo_llm_provider == "cloudflare"
+        else None
+    )
+    service = RAGService(store, settings=settings, llm_provider=provider)
     for name, content in DOCUMENTS.items():
         service.ingest_document(
             user_id=user.id,
@@ -59,8 +63,18 @@ def _demo_service() -> tuple[RAGService, str, str]:
     return service, user.id, workspace.id
 
 
-def run_public_demo(scenario: DemoScenario, request_id: str) -> QueryResult:
-    service, user_id, workspace_id = _demo_service()
+@lru_cache(maxsize=1)
+def _demo_service() -> tuple[RAGService, str, str]:
+    return _build_demo_service()
+
+
+def run_public_demo(
+    scenario: DemoScenario, request_id: str, settings: Settings | None = None
+) -> QueryResult:
+    if settings is not None and settings.demo_llm_provider == "cloudflare":
+        service, user_id, workspace_id = _build_demo_service(settings)
+    else:
+        service, user_id, workspace_id = _demo_service()
     return service.query(
         user_id=user_id,
         workspace_id=workspace_id,
