@@ -152,3 +152,34 @@ def test_core_provider_uses_fixed_model_and_redacts_query(monkeypatch):
         ],
     )
     assert result.provider == "deterministic"
+
+
+def test_copied_token_whitespace_is_trimmed(monkeypatch):
+    def handle(request):
+        assert request.headers["authorization"] == "Bearer test-token"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": "275 dollars per year. [source: bicycle-policy.md]"},
+                    }
+                ]
+            },
+        )
+
+    transport(monkeypatch, handle)
+    result = run_public_demo(
+        DemoScenario.policy,
+        "test",
+        config(cloudflare_api_token=" test-token\r\n", cloudflare_account_id=" " + "a" * 32),
+    )
+    assert result.generation_provider == "cloudflare"
+
+
+@pytest.mark.parametrize("token", ["Bearer test-token", "test\n-token", "test token"])
+def test_malformed_token_never_sends_request(monkeypatch, token):
+    transport(monkeypatch, lambda _: pytest.fail("Malformed credentials sent"))
+    result = run_public_demo(DemoScenario.policy, "test", config(cloudflare_api_token=token))
+    assert result.generation_provider == "deterministic"
