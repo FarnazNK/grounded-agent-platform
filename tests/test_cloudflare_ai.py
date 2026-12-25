@@ -205,3 +205,26 @@ def test_bearer_prefix_is_normalized(monkeypatch):
         DemoScenario.policy, "test", config(cloudflare_api_token=" Bearer test-token\r\n")
     )
     assert result.generation_provider == "cloudflare"
+
+
+@pytest.mark.parametrize("gateway", ["", "grounded-demo"])
+def test_gateway_is_optional_and_never_stores_text(monkeypatch, gateway):
+    seen = []
+
+    def handle(request):
+        seen.append(request)
+        return httpx.Response(429)
+
+    transport(monkeypatch, handle)
+    result = run_public_demo(DemoScenario.policy, "test", config(CLOUDFLARE_GATEWAY_ID=gateway))
+    # A gateway rate limit (429) falls back like any other provider error.
+    assert result.generation_provider == "deterministic"
+    (request,) = seen
+    assert request.url.host == "api.cloudflare.com"
+    assert request.headers.get("cf-aig-gateway-id", "") == gateway
+    assert request.headers.get("cf-aig-collect-log-payload") == ("false" if gateway else None)
+
+
+def test_gateway_name_cannot_inject_headers():
+    with pytest.raises(ValueError, match="GATEWAY_ID"):
+        config(CLOUDFLARE_GATEWAY_ID="demo\r\nx-evil: 1")

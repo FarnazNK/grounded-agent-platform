@@ -74,6 +74,12 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("APP_CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN"),
         repr=False,
     )
+    # Send Workers AI calls through this AI Gateway ("" = call Workers AI directly).
+    cloudflare_gateway_id: str = Field(
+        default="",
+        pattern=r"^[A-Za-z0-9_-]{0,64}$",
+        validation_alias=AliasChoices("APP_CLOUDFLARE_GATEWAY_ID", "CLOUDFLARE_GATEWAY_ID"),
+    )
     demo_llm_provider: Literal["deterministic", "cloudflare"] = "deterministic"
     # Model calls the public "ask" demo may make per hour (shared across replicas with Redis).
     # Over the limit it answers without the model, so visitors cannot drain the free quota.
