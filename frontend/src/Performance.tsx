@@ -39,9 +39,9 @@ export default function Performance() {
       <div className="page-heading">
         <div>
           <span className="eyebrow">MEASURED, NOT CLAIMED</span>
-          <h1>Performance</h1>
+          <h1>Test results</h1>
           <p>
-            Results from the evaluation suite that runs on every pull request, over a {report.config.corpus_documents}-document policy corpus.
+            How often it finds the right document, and how often it correctly refuses. Results from the evaluation suite that runs on every pull request, over a {report.config.corpus_documents}-document policy corpus.
             CI regenerates these numbers and fails if this page is out of date. Measured on {report.measured_on} at commit{" "}
             <a href={`${REPO_URL}/commit/${report.source_commit}`} target="_blank" rel="noreferrer"><code>{report.source_commit}</code></a>.
           </p>

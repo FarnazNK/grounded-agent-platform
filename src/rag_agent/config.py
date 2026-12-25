@@ -75,6 +75,9 @@ class Settings(BaseSettings):
         repr=False,
     )
     demo_llm_provider: Literal["deterministic", "cloudflare"] = "deterministic"
+    # Model calls the public "ask" demo may make per hour (shared across replicas with Redis).
+    # Over the limit it answers without the model, so visitors cannot drain the free quota.
+    demo_llm_requests_per_hour: int = Field(default=60, ge=1, le=1_000)
     llm_model: str = "deterministic-rag"
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_request_timeout_seconds: float = Field(default=20.0, gt=0.0, le=120.0)

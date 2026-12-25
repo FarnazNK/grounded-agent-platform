@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from rag_agent.schemas import (
     DocumentStatus,
@@ -35,6 +35,12 @@ class TokenResponse(BaseModel):
 class QueryRequest(BaseModel):
     workspace_id: str
     query: str = Field(..., min_length=1, max_length=2000)
+
+
+class DemoQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    question: str = Field(..., min_length=3, max_length=300)
 
 
 class QueryResponse(BaseModel):

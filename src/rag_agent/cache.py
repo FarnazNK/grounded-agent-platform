@@ -22,6 +22,10 @@ class CacheStats:
     sets: int = 0
 
 
+# Above this size, each write first drops expired entries.
+_PRUNE_AT = 1_000
+
+
 class TTLCache(Generic[K, V]):
     def __init__(self, ttl_seconds: int) -> None:
         self._ttl_seconds = ttl_seconds
@@ -46,7 +50,11 @@ class TTLCache(Generic[K, V]):
 
     def set(self, key: K, value: V) -> None:
         with self._lock:
-            self._data[key] = (time.time() + self._ttl_seconds, value)
+            now = time.time()
+            if len(self._data) >= _PRUNE_AT:
+                # Entries that are never read again would otherwise stay in memory forever.
+                self._data = {k: item for k, item in self._data.items() if item[0] >= now}
+            self._data[key] = (now + self._ttl_seconds, value)
             self.stats.sets += 1
 
     def invalidate_prefix(self, prefix: str) -> None:
