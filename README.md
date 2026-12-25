@@ -519,6 +519,13 @@ APP_ENABLE_AWS_AGENTCORE=false
 APP_RERANKER=lexical
 ```
 
+**Optional AI Gateway.** Set `CLOUDFLARE_GATEWAY_ID=<gateway-name>` to send the same calls through
+a [Cloudflare AI Gateway](https://developers.cloudflare.com/ai-gateway/), which adds usage charts and
+one rate limit shared by every running instance. Create the gateway with **Standard billing**, never
+Unified billing. The API tells the gateway not to store prompts or answers. If you turn on caching in
+the gateway, answers are kept in Cloudflare's cache, so do that only for the public demo. If the
+gateway rejects a call, the API answers without the model.
+
 This configuration enables real model generation for the public **synthetic** demo only.
 The public demo never retrieves real tenant data and the UI displays the actual generation provider.
 To opt in to remote generation for authenticated workspaces as well, change

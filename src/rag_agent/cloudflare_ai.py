@@ -1,4 +1,4 @@
-"""Bounded direct Workers AI inference; no gateway, retries or paid fallback."""
+"""Bounded Workers AI inference, optionally through AI Gateway; no retries or paid fallback."""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ def chat(
     system: str,
     user: str,
     timeout: float = 15.0,
+    gateway_id: str = "",
 ) -> ChatResult:
     """Make at most one fixed-model request; never send credentials to another host."""
     token = token.strip()
@@ -56,6 +57,11 @@ def chat(
     if reason is not None:
         logger.warning("Workers AI request skipped: reason=%s", reason)
         raise WorkersAIUnavailable("Workers AI is disabled or input exceeds the budget.")
+    headers = {"Authorization": f"Bearer {token}"}
+    if gateway_id:
+        headers["cf-aig-gateway-id"] = gateway_id
+        # Gateways store prompts and answers by default. Keep token counts and status only.
+        headers["cf-aig-collect-log-payload"] = "false"
     url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
     start = time.perf_counter()
     try:
@@ -64,7 +70,7 @@ def chat(
         ) as client:
             response = client.post(
                 url,
-                headers={"Authorization": f"Bearer {token}"},
+                headers=headers,
                 json={
                     "model": MODEL,
                     "messages": [

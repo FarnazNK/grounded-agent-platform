@@ -205,6 +205,7 @@ class CloudflareLLMProvider:
                 ),
                 user=f"Question:\n{safe(query)}\n\nContext:\n{context}",
                 timeout=self.settings.llm_request_timeout_seconds,
+                gateway_id=self.settings.cloudflare_gateway_id,
             )
         except cloudflare_ai.WorkersAIUnavailable:
             return self.fallback.answer_question(query, chunks)
