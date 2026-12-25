@@ -5,10 +5,19 @@ from __future__ import annotations
 import logging
 from enum import StrEnum
 from functools import lru_cache
+from typing import Any
 
 from rag_agent.config import Settings
-from rag_agent.llm import CloudflareLLMProvider
-from rag_agent.schemas import MembershipRole, QueryResult
+from rag_agent.demo_handbook import HANDBOOK
+from rag_agent.errors import RateLimitExceededError
+from rag_agent.llm import (
+    CloudflareLLMProvider,
+    DeterministicLLMProvider,
+    LLMProvider,
+    LLMResult,
+)
+from rag_agent.ratelimit import RateLimiter
+from rag_agent.schemas import MembershipRole, QueryResult, RetrievedChunk
 from rag_agent.service import RAGService
 from rag_agent.store import InMemoryRAGStore
 
@@ -35,7 +44,30 @@ DOCUMENTS = {
 }
 
 
-def _build_demo_service(config: Settings | None = None) -> tuple[RAGService, str, str]:
+class BudgetedLLMProvider:
+    """Uses the model while the shared budget lasts, then answers without it."""
+
+    def __init__(self, provider: LLMProvider, budget: RateLimiter) -> None:
+        self._provider = provider
+        self._budget = budget
+        self._fallback = DeterministicLLMProvider()
+
+    def answer_question(self, query: str, chunks: list[RetrievedChunk]) -> LLMResult:
+        try:
+            self._budget.check("public-demo-model")
+        except RateLimitExceededError:
+            logger.warning("Public demo model budget reached; answering without the model")
+            return self._fallback.answer_question(query, chunks)
+        return self._provider.answer_question(query, chunks)
+
+
+def _build_demo_service(
+    config: Settings | None = None,
+    *,
+    documents: dict[str, str] = DOCUMENTS,
+    budget: RateLimiter | None = None,
+    **overrides: Any,
+) -> tuple[RAGService, str, str]:
     # Never use tenant data, production databases, Redis or paid providers.
     settings = Settings.model_construct(
         app_env="test",
@@ -43,19 +75,21 @@ def _build_demo_service(config: Settings | None = None) -> tuple[RAGService, str
         embedding_provider="deterministic",
         retrieval_cache_ttl_seconds=0,
         rate_limit_requests_per_minute=120,
-    )
+    ).model_copy(update=overrides)
     store = InMemoryRAGStore()
     user = store.create_user("public-demo@example.com", "disabled")
     organization = store.create_organization("public-demo", "Public examples")
     workspace = store.create_workspace(organization.id, "examples", "Synthetic examples")
     store.add_membership(user.id, organization.id, workspace.id, MembershipRole.admin)
-    provider = (
+    provider: LLMProvider | None = (
         CloudflareLLMProvider(config)
         if config is not None and config.demo_llm_provider == "cloudflare"
         else None
     )
+    if provider is not None and budget is not None:
+        provider = BudgetedLLMProvider(provider, budget)
     service = RAGService(store, settings=settings, llm_provider=provider)
-    for name, content in DOCUMENTS.items():
+    for name, content in documents.items():
         service.ingest_document(
             user_id=user.id,
             workspace_id=workspace.id,
@@ -85,3 +119,31 @@ def run_public_demo(
         query=QUESTIONS[scenario],
         request_id=request_id,
     )
+
+
+class HandbookDemo:
+    """Answers visitors' own questions, but only from the made-up handbook.
+
+    It has its own in-memory store, so it cannot reach tenant data. Repeated questions are
+    served from the cache, and model calls are capped by ``budget``.
+    """
+
+    def __init__(self, config: Settings, budget: RateLimiter) -> None:
+        self._service, self._user_id, self._workspace_id = _build_demo_service(
+            config,
+            documents=HANDBOOK,
+            budget=budget,
+            retrieval_cache_ttl_seconds=600,
+            # Stricter than the product default: half the question's topic must be covered.
+            min_evidence_coverage=0.5,
+            # Fewer excerpts keep answers on topic and model calls small.
+            top_k_final=2,
+        )
+
+    def ask(self, question: str, request_id: str) -> QueryResult:
+        return self._service.query(
+            user_id=self._user_id,
+            workspace_id=self._workspace_id,
+            query=question,
+            request_id=request_id,
+        )

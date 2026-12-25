@@ -13,9 +13,9 @@ A multi-tenant retrieval-augmented generation (RAG) service and a policy-control
 
 The service answers questions from a workspace's own documents. Every answer has to cite the sources it was given, and the service refuses before calling the model when the retrieved text doesn't cover the question. Tenant scoping, role checks, rate limits, guardrails and audit events are enforced in code, not in prompts, and tenant isolation is enforced a second time in the database with PostgreSQL Row-Level Security. Audit events are hash-chained so tampering is detectable. Retrieval quality, refusal behaviour and latency are measured on every pull request.
 
-[Web demo](https://grounded-agent-web.vercel.app) · [Measured performance](https://grounded-agent-web.vercel.app) (Performance tab) · [API reference (OpenAPI)](https://grounded-agent-api.vercel.app/docs) · [Security policy](SECURITY.md)
+[Web demo](https://grounded-agent-web.vercel.app) · [Measured performance](https://grounded-agent-web.vercel.app) (Test results tab) · [API reference (OpenAPI)](https://grounded-agent-api.vercel.app/docs) · [Security policy](SECURITY.md)
 
-![Web demo answering a question with a cited source and the pipeline trace](docs/images/web-demo.png)
+![Web demo declining a question the sample handbook does not cover](docs/images/web-demo.png)
 
 ## AI Harness — Claude Code and multi-agent development
 
@@ -80,7 +80,7 @@ The application's separate local [developer-agent harness](src/rag_agent/agent/h
 | Tenancy | Organization → workspace → membership model with `viewer` / `editor` / `admin` roles; all document and retrieval queries are workspace-scoped |
 | Security | JWT (HS256, pinned algorithm, required `exp`/`sub`/`iss`/`aud`), guardrails on input and output, PII redaction, shared rate limits, strict response headers |
 | Operations | Health and readiness probes, Prometheus metrics, optional Langfuse tracing, structured audit events, optional Redis/Valkey for shared state |
-| Quality | Five evaluation sets (including two held-out sets) and a latency benchmark run on every pull request; results are published on the demo's Performance page and checked for staleness in CI; a real-model evaluation with an LLM judge runs on demand |
+| Quality | Five evaluation sets (including two held-out sets) and a latency benchmark run on every pull request; results are published on the demo's Test results page and checked for staleness in CI; a real-model evaluation with an LLM judge runs on demand |
 | Developer agent | Local planner → coder → reviewer workflow with a code-enforced tool policy, a command allowlist and verification |
 
 **Stack:** Python 3.11+, FastAPI, Pydantic, SQLAlchemy, Alembic, PostgreSQL + pgvector, optional Redis/Valkey, Prometheus/Grafana, optional Langfuse. Model providers: deterministic (default, offline), Anthropic and OpenAI. Web demo: React, TypeScript, Vite.
@@ -93,16 +93,21 @@ The application's separate local [developer-agent harness](src/rag_agent/agent/h
 | PostgreSQL + pgvector | Container or managed Postgres | Documents, chunks, embeddings, full-text index, tenancy and ingestion-job state |
 | Redis / Valkey (optional) | Container or managed cache | Rate limits and retrieval cache shared across API replicas |
 | Prometheus + Grafana | Containers (`docker-compose.yml`, `monitoring/`) | API metrics and dashboards |
-| Web demo | Static React site | Offline deterministic approximation plus a bounded live Python API demo using a separate synthetic in-memory corpus; no private workspace data or paid calls |
+| Web demo | Static React site | Questions about a made-up handbook, answered by the Python API with a separate in-memory store, plus a browser-only mode for a visitor's own file; no private workspace data or paid calls |
 | Developer agent | Local CLI (`rag-agent`) operated by an engineer | Repository-scoped tools under policy; no hosted filesystem execution |
 | AWS reference architecture | Terraform/OpenTofu (`infra/terraform/`) | VPC, RDS PostgreSQL, ECS Fargate service with autoscaling, ALB with HTTPS, Secrets Manager, IAM and CloudWatch alarms. Validated and plan-tested in CI with mocked providers; not applied to a live account. |
 | Reference integrations | Optional | AWS Bedrock AgentCore (`aws_agent/`, `infra/aws/`), gRPC retrieval (`grpc_demo/`), Kubernetes manifests (`k8s/`). Not part of the hosted service. |
 
 Setup and boundaries: [deployment](docs/deployment.md) · [optional components](docs/optional-demos.md).
 
-## Live public examples
+## Public web demo
 
-The web demo now includes a separate **Live API demo**. Four fixed example requests call `GET /v1/demo/{scenario}` and exercise the deployed Python RAG service, authorization, retrieval, refusals and output filtering against an isolated synthetic in-memory corpus. This is not a PostgreSQL or hosted-model benchmark. Arbitrary visitor questions and files remain local in offline mode. The offline UI strips embedded citation markers, redacts candidate excerpts, and requires conservative single-passage topic coverage before presenting an extract. Lexical evidence does not establish semantic entailment.
+The [web demo](https://grounded-agent-web.vercel.app) has one question box and two modes:
+
+- **Sample handbook.** Visitors ask their own questions. `POST /v1/demo/ask` runs the real Python service (guardrails, retrieval, evidence gate, citation check, redaction) over eight made-up documents in [`demo_handbook.py`](src/rag_agent/demo_handbook.py). It has its own in-memory store and cannot reach tenant data. Answers come from Workers AI when it is configured, and otherwise from the matching passage; the page says which.
+- **My own file.** A `.txt` or `.md` file is searched in the browser and never uploaded. No model is used.
+
+Requests are rate limited, repeated questions are cached for 10 minutes, and model calls are capped by `APP_DEMO_LLM_REQUESTS_PER_HOUR` (default 60). Over the cap, the demo answers without the model. Without Redis, the limits and the cap apply to each running instance separately. `GET /v1/demo/{scenario}` still serves four fixed examples. A valid citation shows where an answer came from, not that every claim in it is supported.
 
 ## Architecture
 
@@ -227,7 +232,7 @@ Provider timeouts surface as `504` with a typed, retryable error code. Each resp
 
 ## Evaluation and quality gates
 
-The demo's **Performance** tab publishes these results, including every failing case. It is generated from the CI reports by [`scripts/build_performance_report.py`](scripts/build_performance_report.py), and CI fails if the published numbers no longer match what the code produces.
+The demo's **Test results** tab publishes these results, including every failing case. It is generated from the CI reports by [`scripts/build_performance_report.py`](scripts/build_performance_report.py), and CI fails if the published numbers no longer match what the code produces.
 
 All figures were measured with the deterministic providers over a 60-document policy corpus (`data/sample_corpus_extended`), with the lexical reranker on. They measure retrieval, ranking, citations, refusals and guardrails, not the wording of answers from a hosted model.
 
@@ -469,7 +474,7 @@ All settings are environment variables prefixed with `APP_`, validated at startu
 ## Roadmap
 
 - Semantic or model-based evidence checks (local embeddings, a cross-encoder reranker, claim-level entailment checks) to close the near-topic refusal and wrong-source gaps, measured against the held-out sets.
-- Publish a real-model evaluation run (judge-graded answer quality, end-to-end latency, cost per 1,000 queries) on the Performance page next to the deterministic results.
+- Publish a real-model evaluation run (judge-graded answer quality, end-to-end latency, cost per 1,000 queries) on the Test results page next to the deterministic results.
 - Queue-backed ingestion workers, with object storage for originals.
 - Per-workspace token budgets.
 - OIDC/SAML sign-in, asymmetric JWT signing and token revocation.

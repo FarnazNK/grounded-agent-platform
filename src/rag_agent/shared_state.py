@@ -47,13 +47,18 @@ def build_rate_limiter(
     *,
     namespace: str,
     message: str = "Rate limit exceeded.",
+    window_seconds: int = 60,
     client: Any | None = None,
 ) -> RateLimiter:
     client = client if client is not None else build_redis_client(settings)
     if client is None:
-        return InMemoryRateLimiter(limit, message=message)
+        return InMemoryRateLimiter(limit, window_seconds=window_seconds, message=message)
     return RedisRateLimiter(
-        client, limit, namespace=f"rag_agent:ratelimit:{namespace}", message=message
+        client,
+        limit,
+        window_seconds=window_seconds,
+        namespace=f"rag_agent:ratelimit:{namespace}",
+        message=message,
     )
 
 

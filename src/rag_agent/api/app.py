@@ -29,6 +29,7 @@ from rag_agent.api.metrics import (
 )
 from rag_agent.api.schemas import (
     BootstrapRequest,
+    DemoQuestion,
     DocumentResponse,
     DocumentsResponse,
     DocumentView,
@@ -47,7 +48,7 @@ from rag_agent.audit import audit_event, fingerprint
 from rag_agent.auth import decode_access_token
 from rag_agent.config import get_settings
 from rag_agent.db import get_session_factory, ping_database
-from rag_agent.demo import DemoScenario, run_public_demo
+from rag_agent.demo import DemoScenario, HandbookDemo, run_public_demo
 from rag_agent.errors import (
     AppError,
     AuthenticationRequiredError,
@@ -165,6 +166,16 @@ def create_app(service: RAGService | None = None) -> FastAPI:
         message="Authentication rate limit exceeded.",
         client=app.state.redis,
     )
+    handbook_demo = HandbookDemo(
+        settings,
+        build_rate_limiter(
+            settings,
+            settings.demo_llm_requests_per_hour,
+            namespace="demo-model",
+            window_seconds=3600,
+            client=app.state.redis,
+        ),
+    )
     production = settings.app_env == "production"
     if service is not None:
         app.state.settings = settings
@@ -249,6 +260,22 @@ def create_app(service: RAGService | None = None) -> FastAPI:
             outcome="success",
             request_id=request.state.request_id,
             scenario=scenario.value,
+            refusal=result.refusal,
+        )
+        return QueryResponse(result=result)
+
+    @app.post("/v1/demo/ask", response_model=QueryResponse)
+    def public_demo_ask(body: DemoQuestion, request: Request):
+        # Free-form questions, but only ever answered from the made-up handbook.
+        ip = client_ip(request, settings.trusted_proxy_count)
+        app.state.auth_rate_limiter.check(f"public-demo:{ip}")
+        result = handbook_demo.ask(body.question, request.state.request_id)
+        audit_event(
+            "demo.query",
+            outcome="success",
+            client_ip=ip,
+            request_id=request.state.request_id,
+            scenario="ask",
             refusal=result.refusal,
         )
         return QueryResponse(result=result)
