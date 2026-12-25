@@ -508,6 +508,23 @@ class RAGService:
         usage.prompt_tokens += int(retrieval_metrics["rerank_prompt_tokens"])
         usage.completion_tokens += int(retrieval_metrics["rerank_completion_tokens"])
         usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
+        if llm_result.refused:
+            return QueryResult(
+                request_id=request_id,
+                answer=REFUSAL_ANSWER,
+                usage=usage,
+                latency=LatencyBreakdown(
+                    total_ms=(time.perf_counter() - start) * 1000,
+                    retrieval_ms=retrieval_metrics["dense_ms"] + retrieval_metrics["sparse_ms"],
+                    llm_ms=llm_result.latency_ms,
+                    db_ms=retrieval_metrics["db_ms"],
+                    rerank_ms=retrieval_metrics["rerank_ms"],
+                ),
+                generation_provider=llm_result.provider,
+                grounded=True,
+                sanitized_query=sanitized_query if sanitized_query != query else None,
+                refusal=True,
+            )
         output_text, decisions = apply_guardrails(
             llm_result.text,
             [

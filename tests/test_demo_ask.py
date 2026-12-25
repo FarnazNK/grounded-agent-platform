@@ -125,3 +125,46 @@ def test_cache_drops_expired_entries(monkeypatch):
 def test_web_demo_shows_the_same_handbook():
     shown = json.loads((ROOT / "frontend/src/handbook.json").read_text(encoding="utf-8"))
     assert {doc["source_name"]: doc["text"] for doc in shown} == HANDBOOK
+
+
+def model_reply(monkeypatch, text):
+    transport(
+        monkeypatch,
+        lambda _: httpx.Response(
+            200, json={"choices": [{"finish_reason": "stop", "message": {"content": text}}]}
+        ),
+    )
+    return HandbookDemo(config(), InMemoryRateLimiter(100, window_seconds=3600))
+
+
+def test_model_sees_questions_that_word_matching_would_refuse(monkeypatch):
+    question = "Can I take a sick day to look after my kid?"
+    assert (
+        HandbookDemo(config(demo_llm_provider="deterministic"), InMemoryRateLimiter(1))
+        .ask(question, "r")
+        .refusal
+    )
+    demo = model_reply(monkeypatch, "Yes, for a sick child. [source: sick-leave.md]")
+    result = demo.ask(question, "r")
+    assert not result.refusal
+    assert result.citations == ["sick-leave.md"]
+
+
+@pytest.mark.parametrize(
+    "text", ["NOT_IN_DOCUMENTS", "NOT_IN_DOCUMENTS. It is probably high. [source: benefits.md]"]
+)
+def test_model_can_decline(monkeypatch, text):
+    result = model_reply(monkeypatch, text).ask("What salary does the boss get?", "r")
+    assert result.refusal
+    assert result.citations == []
+    assert "probably" not in result.answer
+    assert "NOT_IN_DOCUMENTS" not in result.answer
+
+
+def test_failed_model_call_does_not_show_a_weak_match(monkeypatch):
+    transport(monkeypatch, lambda _: httpx.Response(503))
+    demo = HandbookDemo(config(), InMemoryRateLimiter(100, window_seconds=3600))
+    assert demo.ask("What salary does the boss get?", "r1").refusal
+    answer = demo.ask("How many vacation days do I get?", "r2")
+    assert answer.generation_provider == "deterministic"
+    assert "20 paid vacation days" in answer.answer

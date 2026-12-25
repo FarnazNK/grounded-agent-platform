@@ -10,6 +10,7 @@ from typing import Any
 from rag_agent.config import Settings
 from rag_agent.demo_handbook import HANDBOOK
 from rag_agent.errors import RateLimitExceededError
+from rag_agent.evidence import assess_evidence, topic_terms
 from rag_agent.llm import (
     CloudflareLLMProvider,
     DeterministicLLMProvider,
@@ -19,7 +20,7 @@ from rag_agent.llm import (
 from rag_agent.ratelimit import RateLimiter
 from rag_agent.schemas import MembershipRole, QueryResult, RetrievedChunk
 from rag_agent.service import RAGService
-from rag_agent.store import InMemoryRAGStore
+from rag_agent.store import InMemoryRAGStore, _terms, stem_matches
 
 logger = logging.getLogger(__name__)
 
@@ -43,22 +44,43 @@ DOCUMENTS = {
     "support.md": "Contact the support team at support@example.com for help.",
 }
 
+# Share of the question's topic a passage must cover to be shown without a model.
+MIN_COVERAGE_WITHOUT_MODEL = 0.5
 
-class BudgetedLLMProvider:
-    """Uses the model while the shared budget lasts, then answers without it."""
 
-    def __init__(self, provider: LLMProvider, budget: RateLimiter) -> None:
-        self._provider = provider
+class HandbookLLMProvider:
+    """Uses the model while the shared budget lasts, then answers without it.
+
+    A model can tell that "holiday" means vacation, so it also sees questions that barely
+    match the handbook and may decline them. Without a model there is no such judgement, so
+    the matching passage is only shown when it clearly covers the question.
+    """
+
+    def __init__(self, model: LLMProvider | None, budget: RateLimiter) -> None:
+        self._model = model
         self._budget = budget
         self._fallback = DeterministicLLMProvider()
 
+    def _generate(self, query: str, chunks: list[RetrievedChunk]) -> LLMResult:
+        if self._model is not None:
+            try:
+                self._budget.check("public-demo-model")
+                return self._model.answer_question(query, chunks)
+            except RateLimitExceededError:
+                logger.warning("Public demo model budget reached; answering without the model")
+        return self._fallback.answer_question(query, chunks)
+
     def answer_question(self, query: str, chunks: list[RetrievedChunk]) -> LLMResult:
-        try:
-            self._budget.check("public-demo-model")
-        except RateLimitExceededError:
-            logger.warning("Public demo model budget reached; answering without the model")
-            return self._fallback.answer_question(query, chunks)
-        return self._provider.answer_question(query, chunks)
+        result = self._generate(query, chunks)
+        if result.provider == "deterministic":
+            words = [set(_terms(text)) for text in HANDBOOK.values()]
+            frequencies = {
+                term: sum(any(stem_matches(term, word) for word in doc) for doc in words)
+                for term in topic_terms(query)
+            }
+            evidence = assess_evidence(query, chunks, frequencies, len(words))
+            result.refused = evidence.coverage < MIN_COVERAGE_WITHOUT_MODEL
+        return result
 
 
 def _build_demo_service(
@@ -86,8 +108,8 @@ def _build_demo_service(
         if config is not None and config.demo_llm_provider == "cloudflare"
         else None
     )
-    if provider is not None and budget is not None:
-        provider = BudgetedLLMProvider(provider, budget)
+    if budget is not None:
+        provider = HandbookLLMProvider(provider, budget)
     service = RAGService(store, settings=settings, llm_provider=provider)
     for name, content in documents.items():
         service.ingest_document(
@@ -134,10 +156,8 @@ class HandbookDemo:
             documents=HANDBOOK,
             budget=budget,
             retrieval_cache_ttl_seconds=600,
-            # Stricter than the product default: half the question's topic must be covered.
-            min_evidence_coverage=0.5,
             # Fewer excerpts keep answers on topic and model calls small.
-            top_k_final=2,
+            top_k_final=3,
         )
 
     def ask(self, question: str, request_id: str) -> QueryResult:

@@ -107,7 +107,7 @@ The [web demo](https://grounded-agent-web.vercel.app) has one question box and t
 - **Sample handbook.** Visitors ask their own questions. `POST /v1/demo/ask` runs the real Python service (guardrails, retrieval, evidence gate, citation check, redaction) over eight made-up documents in [`demo_handbook.py`](src/rag_agent/demo_handbook.py). It has its own in-memory store and cannot reach tenant data. Answers come from Workers AI when it is configured, and otherwise from the matching passage; the page says which.
 - **My own file.** A `.txt` or `.md` file is searched in the browser and never uploaded. No model is used.
 
-Requests are rate limited, repeated questions are cached for 10 minutes, and model calls are capped by `APP_DEMO_LLM_REQUESTS_PER_HOUR` (default 60). Over the cap, the demo answers without the model. Without Redis, the limits and the cap apply to each running instance separately. `GET /v1/demo/{scenario}` still serves four fixed examples. A valid citation shows where an answer came from, not that every claim in it is supported.
+Requests are rate limited, repeated questions are cached for 10 minutes, and model calls are capped by `APP_DEMO_LLM_REQUESTS_PER_HOUR` (default 30). Over the cap, the demo answers without the model. Without Redis, the limits and the cap apply to each running instance separately. `GET /v1/demo/{scenario}` still serves four fixed examples. A valid citation shows where an answer came from, not that every claim in it is supported.
 
 ## Architecture
 
@@ -492,7 +492,7 @@ All settings are environment variables prefixed with `APP_`, validated at startu
 ## Free Cloudflare Workers AI (optional)
 
 The runtime makes direct requests only to Cloudflare Workers AI's Chat Completions endpoint,
-using the fixed `@cf/ibm-granite/granite-4.0-h-micro` model. It caps request input at
+using the fixed `@cf/mistralai/mistral-small-3.1-24b-instruct` model. It caps request input at
 12,000 characters, output at 384 tokens, timeout at 15 seconds and performs no automatic retries.
 Missing credentials, rejected responses, timeouts and exhausted quota fall back to deterministic
 answers. No OpenAI or Anthropic API is used as a fallback.

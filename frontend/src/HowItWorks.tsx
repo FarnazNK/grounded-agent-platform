@@ -5,8 +5,8 @@ import { CODE_URL, REPO_URL } from "./links";
 const PLAIN_STEPS = [
   ["You ask a question", "Attempts to trick the AI are blocked, and personal details such as email addresses are hidden."],
   ["It looks in the documents", "The app finds the passages that best match your question."],
-  ["It checks there is an answer", "If the documents don't cover your question, it stops and tells you so. The AI is not asked to guess."],
-  ["The AI writes the answer", "It sees only those passages and must name the document it used. The app checks that name is real."],
+  ["It checks there is an answer", "If nothing in the documents matches your question, it stops and tells you so."],
+  ["The AI writes the answer", "It sees only those passages. It must name the document it used, or say the answer isn't there. The app checks that name is real."],
 ];
 
 export default function HowItWorks({ onOpenResults }: { onOpenResults: () => void }) {
