@@ -24,7 +24,9 @@ from rag_agent.store import _terms, stem, stem_matches
 GENERIC_QUESTION_TERMS = frozenset(
     {
         "about", "any", "being", "can", "could", "did", "do", "does", "far", "get", "give",
-        "how", "know", "long", "many", "me", "much", "my", "our", "please", "tell", "there",
+        "got", "has", "have", "how", "know", "long", "many", "me", "much", "my",
+        "our", "please", "should",
+        "tell", "there",
         "us", "we", "what", "when", "where", "which", "who", "whom", "why", "would", "you",
         "your",
     }

@@ -5,8 +5,8 @@ The web demo shows the same text from ``frontend/src/handbook.json``; a test kee
 
 HANDBOOK: dict[str, str] = {
     "time-off.md": (
-        "Full-time employees get 20 paid vacation days per year. Part-time employees get "
-        "vacation days in proportion to their hours. You can carry over up to 5 unused "
+        "Full-time employees get 20 paid vacation days (holidays) per year. Part-time employees "
+        "get vacation days in proportion to their hours. You can carry over up to 5 unused "
         "vacation days into the next year. Request time off at least 2 weeks ahead, and your "
         "manager will approve or decline within 3 working days."
     ),
