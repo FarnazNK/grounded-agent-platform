@@ -17,6 +17,16 @@ The service answers questions from a workspace's own documents. Every answer has
 
 ![Web demo declining a question the sample handbook does not cover](docs/images/web-demo.png)
 
+## LLMOps & Reliability
+
+| Area | What is in place | Code |
+| --- | --- | --- |
+| **Evals / CI** | Retrieval, refusal, attack and latency checks must pass on every pull request | [Eval runner](scripts/run_evals.py) · [Datasets](data/eval_datasets/) · [CI](.github/workflows/ci.yml) |
+| **Tracing / Audit** | Optional Langfuse or LangSmith tracing, and a hash-chained audit log that shows tampering | [Tracing](src/rag_agent/tracing.py) · [Audit log](src/rag_agent/audit.py) · [Verifier](scripts/verify_audit_log.py) |
+| **Cost & Rate Limits** | Per-user limits that can be shared through Redis, prompt and output token caps, and a capped model budget for the demo | [Rate limits](src/rag_agent/ratelimit.py) · [Caps](src/rag_agent/config.py) · [Demo budget](src/rag_agent/demo.py) |
+| **Guardrails & Security** | Checks for personal data, prompt injection and citations, plus tenant isolation in the database | [Input](src/rag_agent/guardrails/input_filters.py) · [Output](src/rag_agent/guardrails/output_filters.py) · [Row-level security](alembic/versions/0002_row_level_security.py) |
+| **Fallback / Kill Switch** | The demo answers without the model once its budget is used; `APP_LLM_PROVIDER=deterministic` turns the model off | [Demo fallback](src/rag_agent/demo.py) · [Provider setting](src/rag_agent/config.py) |
+
 ## AI Harness — Claude Code and multi-agent development
 
 The repository ships its own coding-agent setup, so an AI coding agent working on it follows the same rules a reviewer would:
