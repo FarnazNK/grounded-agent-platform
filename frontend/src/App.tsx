@@ -5,7 +5,6 @@ import Performance from "./Performance";
 import Workspace from "./Workspace";
 import { api, type Membership, type User } from "./workspaceApi";
 import { REPO_URL } from "./links";
-import "./redesign.css";
 type Session = { token: string; user: User; memberships: Membership[] };
 type Page = "ask" | "how" | "results" | "login" | "workspace";
 function SignIn({ onLogin, onBack }: { onLogin: (s: Session) => void; onBack: () => void }) {
