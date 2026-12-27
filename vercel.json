@@ -4,5 +4,10 @@
     "app.py": {
       "maxDuration": 60
     }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "redesign/stitch-workspace": false
+    }
   }
 }

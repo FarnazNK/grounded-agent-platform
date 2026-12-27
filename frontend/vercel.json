@@ -6,6 +6,34 @@
       "destination": "https://grounded-agent-api.vercel.app/v1/demo/:scenario"
     },
     {
+      "source": "/api/workspace/auth/login",
+      "destination": "https://grounded-agent-api.vercel.app/v1/auth/login"
+    },
+    {
+      "source": "/api/workspace/auth/me",
+      "destination": "https://grounded-agent-api.vercel.app/v1/auth/me"
+    },
+    {
+      "source": "/api/workspace/workspaces",
+      "destination": "https://grounded-agent-api.vercel.app/v1/workspaces"
+    },
+    {
+      "source": "/api/workspace/documents",
+      "destination": "https://grounded-agent-api.vercel.app/v1/documents"
+    },
+    {
+      "source": "/api/workspace/documents/:path*",
+      "destination": "https://grounded-agent-api.vercel.app/v1/documents/:path*"
+    },
+    {
+      "source": "/api/workspace/ingestions/:job",
+      "destination": "https://grounded-agent-api.vercel.app/v1/ingestions/:job"
+    },
+    {
+      "source": "/api/workspace/query",
+      "destination": "https://grounded-agent-api.vercel.app/v1/query"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
@@ -28,5 +56,10 @@
         }
       ]
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "redesign/stitch-workspace": false
+    }
+  }
 }

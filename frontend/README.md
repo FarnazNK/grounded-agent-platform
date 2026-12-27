@@ -31,3 +31,9 @@ The Vite development server proxies `/api/demo/` to the deployed Python API, jus
 ## Deploy
 
 Vercel project `grounded-agent-web`, root directory `frontend`, framework Vite.
+
+## Stitch-inspired workspace redesign (review branch)
+
+The React/Vite frontend now includes a public landing page, in-memory bearer-token sign-in, workspace selection, real document management, independent workspace questions, evidence inspection, policy extraction and a report-driven reliability view. The existing public demo client and browser-only retrieval pipeline are retained. No self-service administrator bootstrap, remote developer-agent execution, WebSocket or persistent chat is introduced.
+
+For local testing with an already running development backend, set `WORKSPACE_API_TARGET=http://localhost:8000` and `DEMO_API_TARGET=http://localhost:8000` before `npm run dev`. Run `npm ci`, `npm test`, and `npm run build` locally. Workspace operations can mutate the configured server and use its configured model, so use a disposable local test workspace. The redesign review branch explicitly disables automatic Vercel deployments for both projects; remove or retain that branch-specific rule deliberately during future release planning. No CI workflow files were modified.

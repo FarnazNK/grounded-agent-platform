@@ -48,8 +48,8 @@ function AnswerCard({ answer }: { answer: Answer }) {
   );
 }
 
-export default function Ask() {
-  const [mode, setMode] = useState<"handbook" | "file">("handbook");
+export default function Ask({ initialMode = "handbook" }: { initialMode?: "handbook" | "file" }) {
+  const [mode, setMode] = useState<"handbook" | "file">(initialMode);
   const [file, setFile] = useState<DemoDocument | null>(null);
   const [question, setQuestion] = useState("");
   const [answers, setAnswers] = useState<Answer[]>([]);
