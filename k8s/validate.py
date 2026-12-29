@@ -1,4 +1,5 @@
 """Validate cost-free Kubernetes demo manifests without a cluster."""
+
 from pathlib import Path
 
 import yaml

@@ -47,9 +47,9 @@ jobs:
           python -m pip install --upgrade pip 'setuptools>=83' wheel
           pip install -e '.[dev,tracing]'
       - name: Lint
-        run: ruff check src tests scripts grpc_demo
+        run: make lint
       - name: Format check
-        run: ruff format --check src tests scripts grpc_demo
+        run: make format-check
       - name: Type check
         run: mypy src
       - name: Migrate database

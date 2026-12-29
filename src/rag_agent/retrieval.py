@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from collections import defaultdict
 
 from rag_agent.config import Settings, get_settings
@@ -26,21 +27,27 @@ class HybridRetriever:
         # With a reranker, pull a wider candidate pool from each retriever so
         # the second stage has something to reorder.
         pool = settings.rerank_candidates if self._reranker else 0
-        dense, dense_latency = self._store.dense_search(
+        # Store timings measure database work, which is zero for in-memory stores.
+        # Measure elapsed search time independently for both backends.
+        start = time.perf_counter()
+        dense, dense_db_ms = self._store.dense_search(
             workspace_id, query_embedding, max(settings.top_k_dense, pool)
         )
-        sparse, sparse_latency = self._store.lexical_search(
+        dense_end = time.perf_counter()
+        sparse, sparse_db_ms = self._store.lexical_search(
             workspace_id, query, max(settings.top_k_sparse, pool)
         )
+        sparse_end = time.perf_counter()
         fused = reciprocal_rank_fusion(
             [dense, sparse],
             weights=[settings.dense_retrieval_weight, settings.sparse_retrieval_weight],
         )
         filtered = [chunk for chunk in fused if chunk.fused_score >= settings.min_fused_score]
         metrics = {
-            "dense_ms": dense_latency,
-            "sparse_ms": sparse_latency,
-            "db_ms": dense_latency + sparse_latency,
+            "dense_ms": (dense_end - start) * 1000,
+            "sparse_ms": (sparse_end - dense_end) * 1000,
+            "retrieval_ms": (time.perf_counter() - start) * 1000,
+            "db_ms": dense_db_ms + sparse_db_ms,
             "rerank_ms": 0.0,
             "rerank_prompt_tokens": 0.0,
             "rerank_completion_tokens": 0.0,

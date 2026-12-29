@@ -10,7 +10,7 @@ Keep it that way: never move a rule from code into a prompt.
 | --- | --- |
 | Install with dev tools | `make dev` (or `pip install -e '.[dev]'`) |
 | Unit tests (no database) | `pytest -q -m 'not integration'` |
-| Lint and format | `ruff check src tests scripts grpc_demo && ruff format src tests scripts grpc_demo` |
+| Lint and format | `make lint format-check` |
 | Types | `mypy src` |
 | Security scan | `bandit -q -r src -ll` |
 | Eval gates (what CI runs) | `make eval-ci` |

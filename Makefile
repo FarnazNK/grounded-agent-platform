@@ -1,4 +1,4 @@
-.PHONY: performance-report install dev lint typecheck test test-unit test-integration eval eval-adversarial eval-refusal eval-hr eval-full eval-ci model-eval-offline security docker-build docker-up docker-down langfuse-up langfuse-down migrate benchmark smoke clean build-RagAgentApi
+.PHONY: performance-report install dev lint format-check typecheck test test-unit test-integration eval eval-adversarial eval-refusal eval-hr eval-full eval-ci model-eval-offline security docker-build docker-up docker-down langfuse-up langfuse-down migrate benchmark smoke clean build-RagAgentApi
 
 install:
 	pip install -e .
@@ -6,8 +6,13 @@ install:
 dev:
 	pip install -e '.[dev,tracing]'
 
+LINT_PATHS := src tests scripts grpc_demo alembic aws_agent k8s
+
 lint:
-	ruff check src tests scripts
+	ruff check $(LINT_PATHS)
+
+format-check:
+	ruff format --check $(LINT_PATHS)
 
 typecheck:
 	mypy src
