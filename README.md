@@ -4,7 +4,9 @@
 
 **Python · FastAPI · PostgreSQL · pgvector · React · TypeScript · Docker · GitHub Actions · Prometheus · Redis · Cloudflare Workers AI**
 
-[Live demo](https://grounded-agent-web.vercel.app) · [API docs](https://grounded-agent-api.vercel.app/docs) · [CI](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/ci.yml)
+[![CI](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/ci.yml/badge.svg?branch=feature%2Freact-workspace-ui)](https://github.com/FarnazNK/grounded-agent-platform/actions/workflows/ci.yml)
+
+[Live demo](https://grounded-agent-web.vercel.app) · [API docs](https://grounded-agent-api.vercel.app/docs)
 
 ---
 
