@@ -39,6 +39,8 @@ def test_answers_from_the_right_document(client, question, source, expected):
     assert not result["refusal"]
     assert result["citations"] == [source]
     assert expected in result["answer"]
+    assert result["latency"]["retrieval_ms"] > 0
+    assert result["latency"]["db_ms"] == 0
 
 
 @pytest.mark.parametrize(
@@ -157,6 +159,10 @@ def test_model_can_decline(monkeypatch, text):
     result = model_reply(monkeypatch, text).ask("What salary does the boss get?", "r")
     assert result.refusal
     assert result.citations == []
+    assert result.chunks == []
+    assert result.generation_provider == "cloudflare"
+    assert result.latency.retrieval_ms > 0
+    assert result.latency.db_ms == 0
     assert "probably" not in result.answer
     assert "NOT_IN_DOCUMENTS" not in result.answer
 

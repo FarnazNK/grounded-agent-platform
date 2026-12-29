@@ -1,7 +1,9 @@
 """Check optional monitoring Kubernetes addon without starting a cluster."""
+
 from pathlib import Path
 
 import yaml
+
 
 def main():
     docs = list(yaml.safe_load_all(Path(__file__).with_name("monitoring.yaml").read_text()))
@@ -25,7 +27,10 @@ def main():
     assert "http://prometheus:9090" in configs["grafana-datasource"]["data"]["datasource.yaml"]
     scrape = configs["prometheus-config"]["data"]["prometheus.yml"]
     assert "metrics_path: /metrics" in scrape
-    print("PASS: monitoring add-on is private, bounded and configured without plaintext credentials")
+    print(
+        "PASS: monitoring add-on is private, bounded and configured without plaintext credentials"
+    )
+
 
 if __name__ == "__main__":
     main()

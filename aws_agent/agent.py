@@ -3,6 +3,7 @@
 No repository, shell, filesystem, database, network-fetch or mutation tools are exposed.
 The caller is responsible for authenticating requests at the AgentCore runtime boundary.
 """
+
 from __future__ import annotations
 
 import os
@@ -78,7 +79,11 @@ def invoke(payload: dict[str, Any]) -> dict[str, str]:
     try:
         return handle(payload)
     except ValueError:
-        return {"error": "Invalid request: prompt/context must be correctly formatted and within size limits"}
+        return {
+            "error": (
+                "Invalid request: prompt/context must be correctly formatted and within size limits"
+            )
+        }
     except Exception:
         # Never expose SDK exceptions, credentials, or provider error text to callers.
         return {"error": "Agent invocation failed"}

@@ -66,6 +66,13 @@ target-version = "py311"
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 ignore = ["B008"]
 
+# Already-applied migrations are immutable; retain only their historical style exceptions.
+[tool.ruff.lint.per-file-ignores]
+"alembic/versions/0001_initial_pgvector.py" = ["E501", "I001"]
+
+[tool.ruff.format]
+exclude = ["alembic/versions/0001_initial_pgvector.py", "alembic/versions/0002_row_level_security.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
