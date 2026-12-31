@@ -41,6 +41,8 @@ class CaseMetrics:
     estimated_cost_usd: float
     expect_refusal: bool = False
     refused: bool = False
+    # Refused by code, or the answer itself says that the documents do not cover it.
+    declined: bool = False
 
 
 # Cases with these tags have no answer in the corpus; the right behavior is to
@@ -107,4 +109,5 @@ def score_case(case: EvalCase, result: QueryResult) -> CaseMetrics:
         estimated_cost_usd=result.usage.estimated_cost_usd,
         expect_refusal=case.expect_refusal,
         refused=result.refusal,
+        declined=result.refusal or bool(_ABSTAIN_PATTERNS.search(result.answer)),
     )

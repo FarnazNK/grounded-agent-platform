@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from rag_agent.config import Settings
 from rag_agent.retrieval import HybridRetriever, reciprocal_rank_fusion
-from rag_agent.store import InMemoryRAGStore
 from rag_agent.schemas import RetrievedChunk
+from rag_agent.store import InMemoryRAGStore
 
 
 def chunk(

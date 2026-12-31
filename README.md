@@ -63,11 +63,13 @@ More detail: [architecture](docs/architecture.md).
 | Held-out correct document citation rate | 60% → 86% with lexical reranking |
 | Held-out mean reciprocal rank | 0.74 → 0.91 |
 | Tuning-set correct document citation rate | 56% → 94% |
+| Unsupported held-out questions refused, real open model | 6 of 9 → 9 of 9 ([method and mistakes](docs/real-model-evaluation.md)) |
+| Held-out correct document citation, same real model | 33 of 35 |
 | Added reranking p95 latency | Under 1 ms |
 | Offline structured extraction | 63/63 sample extractions accepted |
 | Invalid extraction rejection | 11/11 rejected |
 
-These results come from documented offline experiments, not universal accuracy guarantees. [Evaluation datasets](data/eval_datasets/) · [Performance results](frontend/src/performance.json).
+Except for the two real-model rows, these results come from offline experiments with answers written by code. None is a universal accuracy guarantee. [Evaluation datasets](data/eval_datasets/) · [Performance results](frontend/src/performance.json).
 
 [Previous successful CI run](https://github.com/FarnazNK/grounded-agent-platform/actions/runs/46545733936) verified revision `3e6f6a7`, not the latest frontend.
 
@@ -114,7 +116,7 @@ rag-agent dev-team --repo . --task "Trace how request authentication is enforced
 For technical reviewers:
 
 - **Hybrid retrieval**: weighted rank fusion and lexical reranking improve document selection. [Retrieval](src/rag_agent/retrieval.py), [reranker](src/rag_agent/rerank.py)
-- **Safe refusals**: a pre-generation evidence gate and explicit model-decline handling. [Evidence](src/rag_agent/evidence.py), [ADR](docs/adr/0012-model-can-decline.md)
+- **Safe refusals**: a pre-generation evidence gate and explicit model-decline handling. [Evidence](src/rag_agent/evidence.py), [ADR 12](docs/adr/0012-model-can-decline.md), [ADR 13](docs/adr/0013-every-model-can-decline.md)
 - **Tenant isolation**: workspace-scoped queries and PostgreSQL row-level security on tenant content tables. [Migration](alembic/versions/0002_row_level_security.py), [tests](tests/test_row_level_security.py)
 - **Structured extraction**: strict schema validation, verbatim source quotes and one corrective retry. [Source](src/rag_agent/extraction.py)
 - **Audit and cost controls**: hash-chained audit events, optional HMAC, shared rate limits and capped demo model calls. [Audit](src/rag_agent/audit.py), [demo](src/rag_agent/demo.py)
@@ -139,7 +141,7 @@ docs/           Architecture and deployment documentation
 ## What I'd build next
 
 - Improve semantic evidence checks and claim-level citation validation
-- Publish real-model quality, latency and cost evaluations
+- Repeat the real-model evaluation with larger models, several runs and hosted latency and cost
 - Move document ingestion into background workers
 - Add per-workspace token budgets and SSO
 - Anchor audit chains in append-only storage and validate infrastructure in a live environment

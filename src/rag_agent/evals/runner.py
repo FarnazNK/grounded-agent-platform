@@ -203,10 +203,15 @@ def summarize(cases: list[CaseReport]) -> dict[str, float]:
         "estimated_cost_usd_total": sum(c.metrics.estimated_cost_usd for c in cases),
     }
     should_refuse = [c.metrics for c in cases if c.metrics.expect_refusal]
-    should_answer = [c.metrics for c in cases if not c.metrics.expect_refusal]
+    # A question tagged as not covered should be declined too, so refusing it is not a mistake.
+    should_answer = [
+        c.metrics for c in cases if not c.metrics.expect_refusal and c.metrics.abstained is None
+    ]
     if should_refuse:
         # Share of cases that should be refused and were (gated in CI).
         summary["refusal_recall"] = mean(1.0 if m.refused else 0.0 for m in should_refuse)
+        # Also counts an answer that only says so in words. Reported, not gated.
+        summary["declined_any_form"] = mean(1.0 if m.declined else 0.0 for m in should_refuse)
     if should_answer:
         # Share of answerable cases that were wrongly refused (gated in CI).
         summary["false_refusal_rate"] = mean(1.0 if m.refused else 0.0 for m in should_answer)
