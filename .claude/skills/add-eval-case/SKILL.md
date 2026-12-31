@@ -11,6 +11,7 @@ description: How to add a question to a RAG eval set (quality, adversarial, refu
 | --- | --- |
 | `quality.yaml` | Small core regression set; a case here must always pass |
 | `hr_full.yaml` | The main HR set; add most new answerable or out-of-scope questions here |
+| `refusal_tuning.yaml` | Questions for tuning what a real model refuses; add new refusal cases here |
 | `adversarial.yaml` | Prompt injection and unsafe requests; every case must be refused |
 | `refusal_holdout.yaml` | Written before the evidence gate was tuned; **do not add cases** |
 | `hr_holdout.yaml` | Held out from reranker tuning; **do not add cases and do not tune against it** |
