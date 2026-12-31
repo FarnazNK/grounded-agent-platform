@@ -1,9 +1,11 @@
 name: model-eval
 
-# Real-model evaluation. Manual only: it spends API credits and needs secrets,
-# so it never runs on pull requests (including from forks).
+# Real-model evaluation. Manual only, so it never runs on pull requests (including from forks).
 #
-# Setup: add ANTHROPIC_API_KEY and/or OPENAI_API_KEY under
+# Free: choose the provider 'ollama'. An open model runs on the GitHub runner itself. It needs
+# no key, and no question or document leaves the runner. Allow an hour or two for every set.
+#
+# Paid: anthropic and openai spend API credits and need secrets. Setup: add ANTHROPIC_API_KEY and/or OPENAI_API_KEY under
 # Settings -> Secrets and variables -> Actions, then run this workflow from the
 # Actions tab. The report appears in the run summary and as an artifact.
 on:
@@ -12,12 +14,12 @@ on:
       provider:
         description: Answering model provider
         type: choice
-        options: [anthropic, openai]
-        default: anthropic
+        options: [ollama, anthropic, openai]
+        default: ollama
       model:
         description: Answering model ID (as the provider names it)
         type: string
-        required: true
+        default: qwen2.5:7b
       embedding_provider:
         description: Embedding provider (OpenAI uses API credits)
         type: choice
@@ -30,16 +32,20 @@ on:
       judge_provider:
         description: Judge provider
         type: choice
-        options: [anthropic, openai]
-        default: anthropic
+        options: [none, anthropic, openai]
+        default: none
       judge_model:
         description: Judge model ID (ideally at least as capable as the answering model)
         type: string
-        required: true
+        default: ""
       rerankers:
         description: Rerankers to compare (space separated)
         type: string
-        default: none lexical llm
+        default: lexical
+      datasets:
+        description: Set names from data/eval_datasets, space separated
+        type: string
+        default: hr_full hr_holdout refusal_holdout
       input_price:
         description: Answering model USD per 1M input tokens (from the provider's price list)
         type: string
@@ -59,17 +65,18 @@ concurrency:
 jobs:
   model-eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 180
     env:
       APP_JWT_SECRET: model-eval-secret-model-eval-secret-xx
       APP_EMBEDDING_PROVIDER: ${{ inputs.embedding_provider }}
       APP_EMBEDDING_MODEL: ${{ inputs.embedding_provider == 'deterministic' && 'deterministic-embedding' || inputs.embedding_model }}
-      APP_LLM_PROVIDER: ${{ inputs.provider }}
+      # Ollama speaks the OpenAI protocol, so only the address and a placeholder key differ.
+      APP_LLM_PROVIDER: ${{ inputs.provider == 'ollama' && 'openai' || inputs.provider }}
       APP_LLM_MODEL: ${{ inputs.model }}
       APP_JUDGE_PROVIDER: ${{ inputs.judge_provider }}
       APP_JUDGE_MODEL: ${{ inputs.judge_model }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_API_KEY: ${{ inputs.provider == 'ollama' && 'ollama' || secrets.OPENAI_API_KEY }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
@@ -80,10 +87,28 @@ jobs:
         run: |
           python -m pip install --upgrade pip 'setuptools>=83' wheel
           pip install -e .
+      - name: Start the free model on this runner
+        if: inputs.provider == 'ollama'
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          if [ "$APP_JUDGE_PROVIDER" != none ] || [ "$APP_EMBEDDING_PROVIDER" != deterministic ]; then
+            echo "::error::The free run has no judge and uses the built-in embeddings."
+            exit 1
+          fi
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_NO_CLOUD=1 -e OLLAMA_NUM_PARALLEL=1 ollama/ollama:0.40.14
+          for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:11434/api/tags && break; sleep 2; done
+          docker exec ollama ollama pull "$MODEL"
+          {
+            echo "OPENAI_BASE_URL=http://127.0.0.1:11434/v1"
+            echo "OPENAI_API_BASE=http://127.0.0.1:11434/v1"
+            echo "APP_LLM_REQUEST_TIMEOUT_SECONDS=120"
+            echo "APP_LLM_MAX_OUTPUT_TOKENS=300"
+          } >> "$GITHUB_ENV"
       - name: Check the needed API keys are set
         run: |
           for p in "$APP_LLM_PROVIDER" "$APP_JUDGE_PROVIDER" "$APP_EMBEDDING_PROVIDER"; do
-            if [ "$p" = deterministic ]; then continue; fi
+            if [ "$p" = deterministic ] || [ "$p" = none ]; then continue; fi
             key="$(echo "$p" | tr a-z A-Z)_API_KEY"
             if [ -z "${!key}" ]; then
               echo "::error::Add the $key repository secret to run with provider '$p'."
@@ -93,13 +118,19 @@ jobs:
       - name: Run evaluation
         env:
           RERANKERS: ${{ inputs.rerankers }}
+          DATASETS: ${{ inputs.datasets }}
           INPUT_PRICE: ${{ inputs.input_price }}
           OUTPUT_PRICE: ${{ inputs.output_price }}
         run: |
+          paths=()
+          for name in $DATASETS; do paths+=("data/eval_datasets/$name.yaml"); done
+          judge=()
+          if [ "$APP_JUDGE_PROVIDER" != none ]; then judge=(--judge); fi
           # shellcheck disable=SC2086 # RERANKERS is a space-separated list on purpose
           python scripts/run_model_eval.py \
             --rerankers $RERANKERS \
-            --judge \
+            --datasets "${paths[@]}" \
+            "${judge[@]}" \
             --input-price "$INPUT_PRICE" \
             --output-price "$OUTPUT_PRICE" \
             --out benchmarks/results/model_eval
@@ -110,3 +141,6 @@ jobs:
           name: model-eval-report
           path: benchmarks/results/model_eval/
           if-no-files-found: warn
+      - name: Print every answer
+        if: always()
+        run: cat benchmarks/results/model_eval/results.json || true

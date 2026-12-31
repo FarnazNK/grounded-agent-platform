@@ -12,6 +12,11 @@ Examples
 Offline (free, reproducible; deterministic answers):
     python scripts/run_model_eval.py --offline
 
+Free, with an open model on this machine (Ollama speaks the OpenAI protocol):
+    OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama \\
+    APP_LLM_PROVIDER=openai APP_LLM_MODEL=qwen2.5:7b APP_LLM_REQUEST_TIMEOUT_SECONDS=120 \\
+    python scripts/run_model_eval.py --rerankers lexical
+
 With Anthropic as the answering model and the judge:
     APP_LLM_PROVIDER=anthropic APP_LLM_MODEL=<model> \\
     APP_JUDGE_PROVIDER=anthropic APP_JUDGE_MODEL=<model> \\
@@ -38,6 +43,7 @@ from rag_agent.llm import LangChainLLMProvider
 DEFAULT_DATASETS = [
     "data/eval_datasets/hr_full.yaml",
     "data/eval_datasets/hr_holdout.yaml",
+    "data/eval_datasets/refusal_holdout.yaml",
 ]
 
 # (metric key, label, format, higher is better)
@@ -48,6 +54,9 @@ ROWS = [
     ("answer_relevance", "Key fact present", "{:.2f}", True),
     ("judge_pass_rate", "LLM judge pass rate", "{:.2f}", True),
     ("abstention_rate", "Declines when it should", "{:.2f}", True),
+    ("refusal_recall", "Unsupported questions refused by code", "{:.2f}", True),
+    ("declined_any_form", "Unsupported questions refused or declined in words", "{:.2f}", True),
+    ("false_refusal_rate", "Supported questions wrongly refused", "{:.2f}", False),
     ("hallucination_rate", "Uncited/invalid citations", "{:.2f}", False),
     ("latency_p50_ms", "Latency p50 (ms)", "{:.0f}", False),
     ("latency_p95_ms", "Latency p95 (ms)", "{:.0f}", False),
