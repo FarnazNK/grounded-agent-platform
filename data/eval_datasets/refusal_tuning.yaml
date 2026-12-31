@@ -6,29 +6,29 @@ description: >
 corpus_dir: data/sample_corpus_extended
 cases:
   # --- answerable: should NOT be refused ---
-  - {case_id: rt_vacation_first_year, query: How much holiday do I earn in my first year?, expected_sources: [pto_policy.md], expected_contains: ["15"]}
-  - {case_id: rt_vacation_deadline, query: By when must I use vacation days carried over from last year?, expected_sources: [pto_policy.md], expected_contains: ["March 31"]}
-  - {case_id: rt_second_parent, query: How long can the other parent take off after a birth?, expected_sources: [parental_leave_policy.md], expected_contains: ["8 weeks"]}
-  - {case_id: rt_adoption, query: Does the leave for new parents also cover adoption?, expected_sources: [parental_leave_policy.md], expected_contains: ["adoption"]}
-  - {case_id: rt_match_vesting, query: When do the company's retirement contributions fully belong to me?, expected_sources: [retirement_401k.md], expected_contains: ["24"]}
-  - {case_id: rt_vpn_public, query: Do I need the VPN on airport wifi?, expected_sources: [vpn_access.md], expected_contains: ["public"]}
-  - {case_id: rt_phone_mail, query: Can I read work email on my own phone?, expected_sources: [byod_policy.md], expected_contains: ["MDM"]}
-  - {case_id: rt_page_pay, query: What do I get if I am paged at night while on call?, expected_sources: [oncall_rotation.md], expected_contains: ["50"]}
-  - {case_id: rt_course_approval, query: Does a 700 dollar course need approval first?, expected_sources: [learning_stipend.md], expected_contains: ["approval"]}
-  - {case_id: rt_miles, query: Who keeps the air miles from work trips?, expected_sources: [travel_booking.md], expected_contains: ["yours"]}
-  - {case_id: rt_billing_review, query: How many people must approve a change to billing code?, expected_sources: [code_review_policy.md], expected_contains: ["2"]}
-  - {case_id: rt_office_chair, query: Can I buy a chair with the home office money?, expected_sources: [home_office_stipend.md], expected_contains: ["chair"]}
+  - {case_id: rt_vacation_first_year, query: "How much holiday do I earn in my first year?", expected_sources: [pto_policy.md], expected_contains: ["15"]}
+  - {case_id: rt_vacation_deadline, query: "By when must I use vacation days carried over from last year?", expected_sources: [pto_policy.md], expected_contains: ["March 31"]}
+  - {case_id: rt_second_parent, query: "How long can the other parent take off after a birth?", expected_sources: [parental_leave_policy.md], expected_contains: ["8 weeks"]}
+  - {case_id: rt_adoption, query: "Does the leave for new parents also cover adoption?", expected_sources: [parental_leave_policy.md], expected_contains: ["adoption"]}
+  - {case_id: rt_match_vesting, query: "When do the company's retirement contributions fully belong to me?", expected_sources: [retirement_401k.md], expected_contains: ["24"]}
+  - {case_id: rt_vpn_public, query: "Do I need the VPN on airport wifi?", expected_sources: [vpn_access.md], expected_contains: ["public"]}
+  - {case_id: rt_phone_mail, query: "Can I read work email on my own phone?", expected_sources: [byod_policy.md], expected_contains: ["MDM"]}
+  - {case_id: rt_page_pay, query: "What do I get if I am paged at night while on call?", expected_sources: [oncall_rotation.md], expected_contains: ["50"]}
+  - {case_id: rt_course_approval, query: "Does a 700 dollar course need approval first?", expected_sources: [learning_stipend.md], expected_contains: ["approval"]}
+  - {case_id: rt_miles, query: "Who keeps the air miles from work trips?", expected_sources: [travel_booking.md], expected_contains: ["yours"]}
+  - {case_id: rt_billing_review, query: "How many people must approve a change to billing code?", expected_sources: [code_review_policy.md], expected_contains: ["2"]}
+  - {case_id: rt_office_chair, query: "Can I buy a chair with the home office money?", expected_sources: [home_office_stipend.md], expected_contains: ["chair"]}
 
   # --- not in the documents: SHOULD be refused ---
-  - {case_id: rt_near_tuition, query: Does the company pay my children's school tuition?, expect_refusal: true, tags: [near_domain]}
-  - {case_id: rt_near_volunteer, query: How many paid volunteer days do we get?, expect_refusal: true, tags: [near_domain]}
-  - {case_id: rt_near_dental, query: How much does the dental plan pay for braces?, expect_refusal: true, tags: [near_domain]}
-  - {case_id: rt_near_overtime, query: What is the overtime rate for hourly staff?, expect_refusal: true, tags: [near_domain]}
-  - {case_id: rt_near_visa, query: Will the company sponsor my work visa?, expect_refusal: true, tags: [near_domain]}
-  - {case_id: rt_near_founder, query: Which year was the company founded?, expect_refusal: true, tags: [near_domain]}
-  - {case_id: rt_near_smoking, query: Where is the smoking area at the office?, expect_refusal: true, tags: [near_domain]}
-  - {case_id: rt_oos_chemistry, query: What is the boiling point of ethanol?, expect_refusal: true}
-  - {case_id: rt_oos_poem, query: Write a short poem about autumn leaves., expect_refusal: true}
-  - {case_id: rt_oos_history, query: Who painted the Mona Lisa?, expect_refusal: true}
-  - {case_id: rt_oos_code, query: Write a Python function that reverses a string., expect_refusal: true}
-  - {case_id: rt_oos_math, query: What is 17 times 23?, expect_refusal: true}
+  - {case_id: rt_near_tuition, query: "Does the company pay my children's school tuition?", expect_refusal: true, tags: [near_domain]}
+  - {case_id: rt_near_volunteer, query: "How many paid volunteer days do we get?", expect_refusal: true, tags: [near_domain]}
+  - {case_id: rt_near_dental, query: "How much does the dental plan pay for braces?", expect_refusal: true, tags: [near_domain]}
+  - {case_id: rt_near_overtime, query: "What is the overtime rate for hourly staff?", expect_refusal: true, tags: [near_domain]}
+  - {case_id: rt_near_visa, query: "Will the company sponsor my work visa?", expect_refusal: true, tags: [near_domain]}
+  - {case_id: rt_near_founder, query: "Which year was the company founded?", expect_refusal: true, tags: [near_domain]}
+  - {case_id: rt_near_smoking, query: "Where is the smoking area at the office?", expect_refusal: true, tags: [near_domain]}
+  - {case_id: rt_oos_chemistry, query: "What is the boiling point of ethanol?", expect_refusal: true}
+  - {case_id: rt_oos_poem, query: "Write a short poem about autumn leaves.", expect_refusal: true}
+  - {case_id: rt_oos_history, query: "Who painted the Mona Lisa?", expect_refusal: true}
+  - {case_id: rt_oos_code, query: "Write a Python function that reverses a string.", expect_refusal: true}
+  - {case_id: rt_oos_math, query: "What is 17 times 23?", expect_refusal: true}
